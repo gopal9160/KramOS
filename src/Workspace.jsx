@@ -1,0 +1,403 @@
+import {Button,Sidebar,Modal,Toast,AnimatePresence,motion} from './ui'
+import {useReducedMotion} from 'framer-motion'
+import React, {useEffect,useCallback,useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {Hourglass, Gamepad2, Folder, CircleCheck, CircleUser, Layers, Zap, ArrowRight, Triangle,
+  Square, SquareCheck, List, Flame, Sun, Moon, Sunrise, Check, Code, BookOpen, Laptop, Target,
+  Coffee, ArrowRightCircle, History, CalendarCheck, Download, AlertCircle, X,
+  Briefcase, Brain, Notebook, Pen, CalendarDays, Pencil, FolderOpen} from 'lucide-react'
+import {useSaved,forgetHabit,read} from './data'
+import {Trash2,Columns3} from 'lucide-react'
+import {Board,Checklist,Milestones} from './Mission.jsx'
+import QuickTask from './QuickTask'
+import {Plus} from 'lucide-react'
+import {createsCycle,movementError,withStage,blockers} from './mission.mjs'
+import Panel,{Add,Meter} from './Panel'
+import Calendar,{iso,shift,Priority} from './Calendar'
+import Schedule from './Schedule.jsx'
+import Rescue from './Rescue.jsx'
+import portrait from './portrait.png'
+import './workspace.css'
+import './quick.css'
+import {Today,Goals,Insights,Focus,useFocus,pages} from './Today.jsx'
+import './motion.css'
+import {expand,deleteScheduled,plusDays} from './repeat.mjs'
+import {parseTask} from './quick.mjs'
+
+const routines=['Morning','Afternoon','Evening']
+const symbols=[Sunrise,BookOpen,Code,Coffee,Laptop,Target,Moon]
+const palette=['#ff816d','#6cb5e1','#40b897','#d58b55','#a692dc','#dd786e','#77a6e8']
+const periods=['day','week','month','quarter','year']
+const groups=[
+  ['Business',Briefcase,'#529fe5',['Projects','Mission Control','Calendar']],
+  ['Personal',Brain,'#d86575',['Journals','Habits','Notes']],
+  ['Workspace',Layers,'#b589df',['Overview']]
+]
+const links={'Mission Control':'#tasks'}
+const labelDate = date=>date.toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
+const matches=(items,item)=>items.some(i=>i.id===item.id)
+function upsert(items,item){
+  return matches(items,item)?items.map(i=>i.id===item.id?item:i):[item,...items]
+}
+
+function Workspace(){
+  const route=()=>Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):location.hash?'workspace':'today'
+  const [page,navigate]=useState(route)
+  const focus=useFocus()
+  const [goals,setGoals]=useSaved('goals')
+  useEffect(()=>{
+    const change=()=>{navigate(route());window.scrollTo(0,0)}
+    window.addEventListener('hashchange',change)
+    return ()=>window.removeEventListener('hashchange',change)
+  },[])
+  useEffect(()=>{document.title=pages[page][0]+' · KramOS'},[page])
+  const [now,tick]=useState(()=>new Date())
+  useEffect(()=>{
+    const clock=setInterval(()=>tick(new Date()),10000)
+    return ()=>clearInterval(clock)
+  },[])
+  const today=iso(now)
+  const [projects,setProjects]=useSaved('projects')
+  const [records,setTasks]=useSaved('tasks')
+  const tasks=React.useMemo(()=>expand(records,today,plusDays(today,1),true),[records,today])
+  const [habits,setHabits]=useSaved('routines')
+  const [journals,setJournals]=useSaved('journals')
+  const [notes,setNotes]=useSaved('notes')
+  const [profile,setProfile]=useSaved('profile','Gopal Krishna')
+  const [confirming,confirmDelete]=useState(false)
+  const habitKey='habits.'+now.toDateString()
+  const done=read(habitKey)
+  const [,refresh]=useState(0)
+  function setDone(ids){
+    localStorage.setItem('kram.'+habitKey,JSON.stringify(ids))
+    refresh(n=>n+1)
+  }
+  const [period,changePeriod]=useState('day')
+  const [routine,changeRoutine]=useState('Do')
+  const [status,changeStatus]=useState('active')
+  const [view,changeView]=useState('Not Done Yet')
+  const [project,select]=useState(null)
+  const [editor,setEditor]=useState(null)
+  const [planning,plan]=useState(false)
+  const [lastPlan,remember]=useState(null)
+  const [search,find]=useState('')
+  const [notice,notify]=useState(null)
+  const dismiss=useCallback(()=>notify(null),[])
+  const closeEditor=()=>setEditor(null)
+  const reduced=useReducedMotion()
+  function commitTasks(next,task,message){
+    setTasks(next)
+    notify({id:crypto.randomUUID(),message,task,after:next,undo:()=>{
+      if(localStorage.getItem('kram.tasks')===JSON.stringify(next)) setTasks(records)
+    }})
+  }
+  const [items,setItems]=useState([])
+  const edit=(kind,item={})=>{
+    setItems(item.subtasks??item.milestones??[])
+    find('');confirmDelete(false);setEditor({kind,item})
+  }
+  useEffect(()=>{
+    const params=new URLSearchParams(location.search)
+    const type=params.get('edit')
+    const records={Task:tasks,Project:projects,Habit:habits,Journal:journals,Note:notes}
+    if(!Object.hasOwn(records,type)) return
+    const id=params.get('id')
+    const entry=records[type].find(r=>String(r.id)===id)
+    if(entry||!id) edit(type,entry)
+    history.replaceState(null,'','/#'+type.toLowerCase()+'s')
+    navigate(route())
+  },[])
+  function remove(whole=false){
+    const {kind,item}=editor
+    const keep=r=>r.id!==item.id
+    if(kind==='Project'){
+      setTasks(records.map(t=>t.project===item.id?{...t,project:null}:t))
+      setProjects(projects.filter(keep))
+      select(null)
+    }
+    if(kind==='Task'){
+      const series=whole||!!item.repeat
+      commitTasks(deleteScheduled(records,item,series),item,series?'Series deleted':item.seriesId?'Occurrence deleted':'Task deleted')
+    }
+    if(kind==='Goal') setGoals(goals.filter(keep))
+    if(kind==='Habit'){
+      forgetHabit(item.id)
+      setHabits(habits.filter(keep))
+    }
+    if(kind==='Note') setNotes(notes.filter(keep))
+    if(kind==='Journal') setJournals(journals.filter(keep))
+    closeEditor()
+  }
+  useEffect(()=>{
+    function shortcut(e){
+      if(e.altKey && e.code==='KeyN' && !document.querySelector('dialog[open]')){
+        e.preventDefault()
+        edit('Task',{date:iso(new Date())})
+      }
+      if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='k'){
+        e.preventDefault()
+        if(!document.querySelector('dialog[open]')) edit('Search')
+      }
+    }
+    window.addEventListener('keydown',shortcut)
+    return ()=>window.removeEventListener('keydown',shortcut)
+  },[])
+  function move(t,stage){
+    const issue=movementError(t,stage,tasks)
+    if(issue) return alert(issue)
+    const updated={...withStage(t,stage),completedOn:stage==='Done'?today:null}
+    commitTasks(upsert(records,updated),updated,stage==='Done'?'Task completed':'Task moved')
+  }
+  const toggle=t=>move(t,t.done?'To do':'Done')
+  const check=name=>setDone(done.includes(name)?done.filter(n=>n!==name):[...done,name])
+  const visit=index=>{
+    select(index)
+    changeView('All')
+    location.hash='tasks'
+  }
+  function save(e){
+    e.preventDefault()
+    const form=new FormData(e.currentTarget)
+    const data=Object.fromEntries(form)
+    const {kind,item}=editor
+    const title=(data.savedTitle??data.title).trim()
+    delete data.savedTitle
+    if(!title) return
+    const record={id:crypto.randomUUID(),...item,...data,title}
+    if(kind==='Task'){
+      if((data.meeting||data.fixed)&&(!data.date||!data.time)) return alert('Fixed tasks and meetings need a date and start time.')
+      const selected=new Set(form.getAll('dependsOn'))
+      const dependsOn=tasks.filter(t=>selected.has(String(t.id))).map(t=>t.id)
+      if(createsCycle(tasks,record.id,dependsOn)) return alert('These tasks would depend on each other. Remove a dependency to save.')
+      const task=withStage({...record,dependsOn,subtasks:items,project:projects.find(p=>String(p.id)===data.project)?.id??null,
+        meeting:!!data.meeting,fixed:!!data.fixed,split:!!data.split,duration:Number(data.duration)},data.stage)
+      delete task.stage
+      delete task.repeatDay
+      const days=form.getAll('repeatDay').map(Number)
+      if(days.length)task.repeat=days
+      else{
+        delete task.repeat
+        delete task.until
+        delete task.skipped
+      }
+      const issue=movementError(task,data.stage,tasks)
+      if(issue) return alert(issue)
+      task.completedOn=task.done?item.completedOn||today:null
+      let next=upsert(records,task)
+      if(item.repeat&&!days.length){
+        next=next.map(t=>{
+          if(t.seriesId!==item.id)return t
+          const {seriesId,originalDate,...single}=t
+          return single
+        })
+      }
+      commitTasks(next,task,days.length?'Series saved':item.id!=null?'Updated':task.meeting?'Meeting added':'Task added')
+      if(view!=='Board') changeView('All')
+      if(project!==task.project) select(null)
+    }
+    if(kind==='Project'){
+      const entry={id:record.id,name:title,status:data.status,date:data.date,goal:data.goal.trim(),milestones:items}
+      setProjects(matches(projects,entry)?upsert(projects,entry):[...projects,entry])
+      changeStatus(entry.status)
+    }
+    if(kind==='Journal'){
+      setJournals(upsert(journals,{...record,cover:item.cover??journals.length%3}))
+      changePeriod(record.period)
+    }
+    if(kind==='Habit'){
+      if(habits.some(h=>h.name===title&&h.id!==item.id)) return alert('Choose a different habit name.')
+
+      setHabits(upsert(habits,{name:title,id:record.id,routine:data.routine,icon:item.icon??habits.length%7}))
+      changeRoutine('Do')
+    }
+    if(kind==='Profile') setProfile(title)
+    if(kind==='Goal') setGoals(upsert(goals,record))
+    if(kind==='Note') setNotes(upsert(notes,record))
+    closeEditor()
+  }
+  const pending=tasks.filter(t=>!t.done)
+  const visible=tasks.filter(t=>project===null||t.project===project).filter(t=>{
+    if(view==='Today') return t.date===today
+    if(view==='Tomorrow') return t.date===iso(shift(now,1))
+    if(view==='Priorities') return t.priority==='P1'
+    if(view==='quick capture') return !t.date
+    if(view==='Not Done Yet') return !t.done
+    return true
+  })
+  const daily=habits.map(h=>({...h,done:done.includes(h.id)}))
+  const newTask=()=>edit('Task',{project:project??null,date:view==='quick capture'?'':view==='Tomorrow'?iso(shift(now,1)):today,priority:view==='Priorities'?'P1':'P2'})
+  const journal=()=>edit('Journal',{date:today,period})
+  const start=()=>edit('Journal',journals.find(j=>j.date===today&&j.period==='day')??{date:today,period:'day',title:labelDate(now)})
+  const {kind,item}=editor||{}
+  const rescue=()=>{tick(new Date());plan(true)}
+  const undo=lastPlan?.after===records?()=>{setTasks(lastPlan.before);remember(null)}:null
+  function capture(raw){
+    const {title,day,time,duration}=parseTask(raw)
+    const task={id:crypto.randomUUID(),title,date:day==='tomorrow'?iso(shift(now,1)):today,
+      time:time||'',duration:duration||30,priority:'P2',done:false,project:null}
+    commitTasks([task,...records],task,'Task added')
+  }
+  const standalone=['today','goals','focus','insights','calendar'].includes(page)
+  return <>
+    <Sidebar pages={pages} page={page} profile={profile} edit={edit} session={focus.session}/>
+    <motion.main initial={reduced?false:{opacity:0}} animate={{opacity:1}} transition={{duration:reduced?0:.16}} className={'screen screen-'+page} key={page}>
+      {page!=='today'&&<header><h1>{pages[page][0]}</h1>
+        <div className="day-actions">
+          {page==='workspace'&&<Button className="outline" onClick={start}><ArrowRight/>Start Your Day</Button>}
+          {!standalone&&<Button className="new quick-add" onClick={()=>edit('Task',{date:today,project})}><Plus/>Add task <kbd>Alt N</kbd></Button>}
+          {!standalone&&<Button className="rescue-trigger" onClick={rescue}><Zap/>Rescue My Day</Button>}
+          {undo && <Button onClick={undo}>Undo plan</Button>}
+        </div>
+      </header>}
+      {page==='today'&&<Today {...{now,profile,tasks,daily,check,toggle,edit,focus,rescue,undo,capture}} startJournal={start}/>}
+      {page==='focus'&&<Focus {...{focus,tasks,now}}/>}
+      {page==='insights'&&<Insights {...{tasks,now,focus}}/>}
+      {page==='goals'&&<Goals {...{goals,projects,tasks,edit}} toggle={g=>setGoals(upsert(goals,{...g,done:!g.done}))}/>}
+      {page==='calendar'&&<Schedule {...{records,projects,edit,toggle,now,rescue,undo}}
+        reschedule={(t,changes)=>{
+          const next={...t,...changes}
+          commitTasks(upsert(records,next),next,'Schedule updated')
+        }}
+        requestDelete={task=>{confirmDelete(true);setEditor({kind:'Task',item:task,direct:true})}}/>}
+      {!standalone&&<div className="columns">
+        {page==='workspace'&&<aside>
+          <div className="clock">FOCUS
+            <div><b>{String(now.getHours()).padStart(2,'0')}</b>:<b>{String(now.getMinutes()).padStart(2,'0')}</b></div>
+            <span>{now.toLocaleDateString('en-US',{weekday:'long'})} | {labelDate(now)}</span>
+          </div>
+          <Panel title="Overview" icon={CircleUser} add={start}>
+            <article className="profile">
+              <div><img src={portrait} alt=""/></div>
+              <Button onClick={()=>edit('Profile',{title:profile})}><CircleUser/>{profile}<Pencil/></Button>
+              <p>Good {now.getHours()<12?'morning':now.getHours()<17?'afternoon':'evening'}, {profile.split(' ')[0]}</p>
+              <em>Habits</em>
+              {daily.map(h=>{const Icon=symbols[h.icon];return <Button key={h.id} onClick={()=>check(h.id)} className={h.done?'finished':''}><Icon color={palette[h.icon]}/>{h.name}</Button>})}
+              <em>Tasks</em>
+              {pending.slice(0,5).map(t=><Button key={t.id} onClick={()=>edit('Task',t)}><Check/>{t.title}</Button>)}
+              {!pending.length&&'No open tasks'}
+              <em>Progress</em>
+              <div className="meters"><Meter rows={daily}/><Meter rows={tasks} color="#4388be"/></div>
+            </article>
+            <a href="#journals">Open journals <ArrowRight/></a>
+          </Panel>
+          <Panel title="Areas" icon={Layers} tools={false}>
+            {groups.map(([name,Icon,color,pages])=><details key={name} open>
+              <summary><Icon color={color}/>{name} <small>{pages.length}</small></summary>
+              {pages.map(page=><a key={page} onClick={()=>{if(page==='Mission Control'){changeView('Board');select(null)}}} href={links[page]||'#'+page.toLowerCase()}><Icon color={color}/>{page}</a>)}
+              {notes.filter(n=>n.area===name).map(n=><Button key={n.id} onClick={()=>edit('Note',n)}><Notebook/>{n.title}</Button>)}
+              <Add onClick={()=>edit('Note',{area:name})}/>
+            </details>)}
+          </Panel>
+          <Panel title="Notes" icon={Zap} tools={false}>
+            <Button className="outline" onClick={()=>edit('Note')}><Pen/>New Note</Button>
+            {notes.map(n=><Button key={n.id} onClick={()=>edit('Note',n)}><Pencil/>{n.title}</Button>)}
+          </Panel>
+        </aside>}
+        <div className="stack">
+          {(page==='workspace'||page==='journals')&&<Panel title="Journals" icon={Hourglass} tabs={periods.map(p=>[p,Triangle])} tab={period} change={changePeriod} add={journal}>
+            {filter=><div className="gallery">{filter(journals.filter(j=>j.period===period)).map(j=>
+              <Button className="journal" key={j.id} onClick={()=>edit('Journal',j)}>
+                <span className={'cover art'+j.cover}/><b><CalendarDays color={['#e4b450','#e2914d','#dc6358'][j.cover]}/>{j.title}<Pencil className="hint"/></b>
+                <Meter rows={j.date===today?daily:habitHistory(j.date,habits)}/><Meter rows={tasks.filter(t=>t.date===j.date)} color="#4281a7"/>
+              </Button>)}<Add onClick={journal}/></div>}
+          </Panel>}
+          {(page==='workspace'||page==='habits')&&<Panel title="Habits" icon={Gamepad2} tabs={[[ 'Do',Gamepad2],['To-do',Square],['Completed',SquareCheck],['All',List]]} tab={routine} change={changeRoutine} add={()=>edit('Habit')}>
+            {filter=><>{filter(daily.filter(h=>routine==='To-do'?!h.done:routine==='Completed'?h.done:true)).map(h=>{
+              const Icon=symbols[h.icon], Time=[Sunrise,Sun,Moon][routines.indexOf(h.routine)]
+              return <div className="record" key={h.id}>
+                <Button className={h.done?'finished':''} onClick={()=>edit('Habit',h)}><Icon color={palette[h.icon]}/>{h.name}<Pencil className="hint"/></Button>
+                <small><Time color="#edbc70"/>{h.routine} Routine</small>
+                <Button className="done" aria-pressed={h.done} onClick={()=>check(h.id)}>{h.done?'Undo':'Done'}</Button>
+              </div>
+            })}<Add onClick={()=>edit('Habit')}/></>}
+          </Panel>}
+          {(page==='workspace'||page==='projects')&&<Panel title="Projects" icon={Folder} tabs={[[ 'active',FolderOpen],['upcoming',ArrowRight],['later',History]]} tab={status} change={changeStatus} add={()=>edit('Project',{status})}>
+            {filter=><div className="gallery">{filter(projects.filter(p=>p.status===status)).map(p=>{
+              const i=p.id
+              return <article className="project" key={p.id}>
+                <Button onClick={()=>visit(i)}><Folder/>{p.name}</Button>
+                <Button title="Edit project" onClick={()=>edit('Project',p)}><Pencil/></Button>
+                <Milestones project={p} save={next=>setProjects(upsert(projects,next))}/>
+                <Meter rows={tasks.filter(t=>t.project===i)} color="#4281a7"/>
+              </article>})}<Add onClick={()=>edit('Project',{status})}/></div>}
+          </Panel>}
+          {(page==='workspace'||page==='tasks')&&<Panel title="Tasks" icon={CircleCheck} tabs={[['Board',Columns3],['Today',CalendarCheck],['Tomorrow',ArrowRightCircle],['Priorities',Flame],['quick capture',Download],['Not Done Yet',AlertCircle],['All',List]]} tab={view} change={changeView} add={newTask}>
+            {filter=><>{project!==null&&<Button onClick={()=>select(null)}>{projects.find(p=>p.id===project)?.name}<X/></Button>}
+              {view==='Board'?<Board rows={filter(visible)} tasks={tasks} projects={projects} edit={edit} move={move} add={newTask}/>:<>
+              {filter(visible).map(t=><div className="record task" key={t.id}>
+                <Button className={t.done?'finished':''} onClick={()=>edit('Task',t)}><Check/>{t.title}<Pencil className="hint"/></Button>
+                {!!blockers(t,tasks).length&&<small className="waiting">Blocked</small>}
+                {!!t.subtasks?.length&&<small>{t.subtasks.filter(s=>s.done).length}/{t.subtasks.length}</small>}
+                <span><Folder/>{projects.find(p=>p.id===t.project)?.name || 'No project'}</span>
+                <time>{t.time&&t.time+' · '}{t.duration||30}m</time><Priority task={t}/>
+                <input aria-label={'Complete '+t.title} type="checkbox" checked={t.done} onChange={()=>toggle(t)}/>
+              </div>)}<Add onClick={newTask}/></>}</>}
+          </Panel>}
+          {page==='workspace'&&<Calendar records={records} projects={projects} edit={edit} toggle={toggle} now={now}
+            requestDelete={task=>{confirmDelete(true);setEditor({kind:'Task',item:task,direct:true})}}/>}
+        </div>
+      </div>}
+    </motion.main>
+    <AnimatePresence>
+    {planning&&<Rescue key={today} tasks={tasks} now={now} close={()=>plan(false)} apply={next=>{
+      const updated=next.reduce((list,t)=>tasks.includes(t)?list:upsert(list,t),records)
+      remember({before:records,after:updated})
+      setTasks(updated)
+      plan(false)
+      select(null)
+      changeView('Today')
+      if(page!=='today'&&page!=='workspace') location.hash='tasks'
+    }}/>}
+    </AnimatePresence>
+    <AnimatePresence>
+      {notice?.after===records&&<Toast key={notice.id} notice={notice} dismiss={dismiss}
+        edit={records.includes(notice.task)?()=>{edit('Task',notice.task);dismiss()}:null}/>}
+    </AnimatePresence>
+    <AnimatePresence mode="wait">
+    {editor?<Modal key={kind} aria-labelledby="editor-title" close={closeEditor} className={kind==='Task'?'task-dialog':''}>
+      <Button className="close" aria-label="Close" onClick={()=>closeEditor()}><X/></Button>
+        <h3 id="editor-title">{confirming?'Delete '+kind.toLowerCase():kind==='Profile'?'Edit profile':kind==='Search'?'Search tasks':(item.id!=null?'Edit ':'New ')+kind}</h3>
+        {confirming?<div className="confirm-delete">
+          <p>Delete “{item.title??item.name}”?</p>
+          {kind==='Project'&&<p>Linked tasks will be kept without a project.</p>}
+          {kind==='Task'&&(item.seriesId||item.repeat)&&<p>Deleting the series removes all dates, including completed and edited occurrences.</p>}
+          {kind==='Task'&&!item.seriesId&&!item.repeat&&<p>This removes the task from your calendar, list and board, including its subtasks and dependency links.</p>}
+          {kind==='Habit'&&<p>This also removes its check-in history.</p>}
+          <div className="editor-actions"><Button onClick={()=>editor.direct?closeEditor():confirmDelete(false)}>Cancel</Button>
+          {item.seriesId&&<Button className="danger" onClick={()=>remove(true)}>Delete series</Button>}
+          <Button className="danger" onClick={()=>remove()}>{item.seriesId?'This one only':item.repeat?'Delete series':'Confirm delete'}</Button></div>
+        </div>:null}
+        {editor.direct?null:kind==='Search'?<>
+          <input type="search" autoFocus placeholder="Search tasks" value={search} onChange={e=>find(e.target.value)}/>
+          {tasks.filter(t=>t.title.toLowerCase().includes(search.toLowerCase())).map(t=><Button key={t.id} onClick={()=>edit('Task',t)}>{t.title}</Button>)}
+        </>:kind==='Task'?<form hidden={confirming} onSubmit={save}>
+          <QuickTask key={item.id??'new'} item={item} series={records.find(t=>t.id===item.seriesId&&t.repeat)}
+            editSeries={()=>edit('Task',records.find(t=>t.id===item.seriesId))} projects={projects} tasks={tasks} items={items} setItems={setItems} now={now} remove={()=>confirmDelete(true)}/>
+        </form>:<form hidden={confirming} key={kind} onSubmit={save}>
+          <label>Title<input required autoFocus name="title" pattern=".*\S.*" defaultValue={item.title??item.name}/></label>
+          {['Journal','Project'].includes(kind)&&<label>Date<input type="date" name="date" defaultValue={item.date}/></label>}
+          {kind==='Note'&&<Options name="area" values={['',...groups.map(g=>g[0])]} value={item.area}/>}
+          {kind==='Journal'&&<Options name="period" values={periods} value={item.period}/>}
+          {kind==='Habit'&&<Options name="routine" values={routines} value={item.routine}/>}
+          {kind==='Project'&&<label>Goal<input name="goal" defaultValue={item.goal} placeholder="Optional project goal"/></label>}
+          {kind==='Project'&&<Options name="status" values={['active','upcoming','later']} value={item.status}/>}
+          {kind==='Project'&&<Checklist label="Milestone" items={items} onChange={setItems}/>}
+          {['Note','Journal'].includes(kind)&&<label>Notes<textarea rows="6" name="body" defaultValue={item.body}/></label>}
+          <div className="editor-actions">
+            <Button className="new">Save</Button>
+            {item.id!=null&&<Button type="button" className="danger" onClick={()=>confirmDelete(true)}><Trash2/>Delete</Button>}
+          </div>
+        </form>}
+    </Modal>:null}
+    </AnimatePresence>
+  </>
+}
+function habitHistory(date,habits){
+  const key='kram.habits.'+new Date(date+'T12:00:00').toDateString()
+  const names=JSON.parse(localStorage.getItem(key)??'[]')
+  return habits.map(h=>({done:names.includes(h.id)}))
+}
+function Options({name,values,value}){
+  return <label>{name}<select name={name} defaultValue={value}>{values.map(v=><option key={v}>{v}</option>)}</select></label>
+}
+createRoot(document.getElementById('root')).render(<Workspace/>)

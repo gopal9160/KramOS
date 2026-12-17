@@ -1,0 +1,91 @@
+import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {motion,useReducedMotion,usePresence,AnimatePresence} from 'framer-motion'
+import {Search,ChevronRight,CheckCircle2,Zap} from 'lucide-react'
+
+export const spring={type:'spring',duration:0.23,bounce:0.12}
+const instant={duration:0}
+export function useFeedback(scale=0.98){
+  const reduce=useReducedMotion()
+  const quiet=scale>.99
+  return {
+    ...(quiet?{tabIndex:-1}:{}),
+    initial:reduce?false:{opacity:0,y:quiet?5:2},
+    animate:{opacity:1,y:0},
+    exit:{opacity:0,y:reduce?0:3},
+    whileHover:reduce?undefined:{filter:'brightness(1.055)'},
+    whileTap:reduce?undefined:{scale},
+    transition:reduce?instant:spring
+  }
+}
+
+export function Button({className='', ...props}){
+  const feedback=useFeedback(.97)
+  return <motion.button {...feedback} className={'ui-button '+className} {...props}/>
+}
+export function Chip({className='',...props}){
+  return <Button type="button" className={'chip '+className} {...props}/>
+}
+export function Card({as='div',className='',...props}){
+  const Tag=as==='section'?motion.section:as==='article'?motion.article:motion.div
+  return <Tag {...useFeedback(.998)} className={className} {...props}/>
+}
+// Finish transient surfaces on schedule even when input interrupts a spring.
+function useSurface(scale){
+  const [present,remove]=usePresence()
+  const feedback=useFeedback(scale)
+  useEffect(()=>{
+    if(present)return
+    const timer=setTimeout(remove,feedback.transition.duration*1000)
+    return ()=>clearTimeout(timer)
+  },[present,remove,feedback.transition.duration])
+  return {...feedback,animate:present?feedback.animate:feedback.exit,inert:!present}
+}
+export function Modal({close,className='',children,...props}){
+  const ref=useRef(null)
+  const surface=useSurface(.999)
+  useLayoutEffect(()=>{
+    const dialog=ref.current
+    dialog.showModal()
+    dialog.querySelector('input[name=title],input[type=search]')?.focus()
+    return ()=>dialog.close()
+  },[])
+  return <AnimatePresence><motion.dialog key="surface" {...surface} {...props} ref={ref}
+    onCancel={e=>{e.preventDefault();close()}} className={'ui-modal '+className}>
+    {children}
+  </motion.dialog></AnimatePresence>
+}
+
+export function Toast({notice,dismiss,edit}){
+  const [paused,pause]=useState(false)
+  useEffect(()=>{
+    if(paused)return
+    const timer=setTimeout(dismiss,6500)
+    return ()=>clearTimeout(timer)
+  },[notice,paused,dismiss])
+  return <AnimatePresence><motion.div key="notice" className="saved" role="status" {...useSurface(.995)}
+    onPointerEnter={()=>pause(true)} onPointerLeave={()=>pause(false)}
+    onFocus={()=>pause(true)} onBlur={()=>pause(false)}>
+    <CheckCircle2/>{notice.message}<span>{notice.task.title}</span>
+    {edit&&<Button onClick={edit}>Edit</Button>}
+    {notice.undo&&<Button onClick={()=>{notice.undo();dismiss()}}>Undo</Button>}
+  </motion.div></AnimatePresence>
+}
+
+export function Sidebar({page,pages,profile,edit,session}){
+  const feedback=useFeedback(.985)
+  return <motion.nav {...useFeedback(.999)} className="rail" aria-label="KramOS">
+    <motion.a {...feedback} href="#today" className="wordmark" aria-label="KramOS">
+      <Zap color="var(--mint)"/>KramOS
+    </motion.a>
+    <Button className="lookup" onClick={()=>edit('Search')}><Search/>Search<kbd>{navigator.platform.includes('Mac')?'⌘':'Ctrl'} K</kbd></Button>
+    <div className="rail-links">{Object.entries(pages).map(([key,[name,Icon]])=>
+      <motion.a {...feedback} key={key} href={'#'+key} aria-current={page===key?'page':undefined}>
+        <Icon/>{name}{key==='focus'&&session&&<small>{session.end?'Live':'Paused'}</small>}
+      </motion.a>)}</div>
+    <Button className="identity" aria-label={'Edit '+profile} onClick={()=>edit('Profile',{title:profile})}>
+      <b>{profile[0].toUpperCase()}</b>{profile}<ChevronRight/>
+    </Button>
+  </motion.nav>
+}
+
+export {AnimatePresence,motion}

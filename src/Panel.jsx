@@ -1,0 +1,46 @@
+import {Card,Button,Chip} from './ui'
+import React, { useState } from 'react'
+import { ArrowUpDown, Search, Maximize2, Minimize2, ChevronDown, Plus, SlidersHorizontal } from 'lucide-react'
+
+export default function Panel({title, icon: Icon, tabs=[], tab, change, add, children, action, tools=true}) {
+  const [query, search] = useState('')
+  const [reverse, sort] = useState(false)
+  const [finding, find] = useState(false)
+  const [full, expand] = useState(false)
+  const [compact, dense] = useState(false)
+  const filter = rows => {
+    const matches = rows.filter(r => (r.title || r.name).toLowerCase().includes(query.toLowerCase()))
+    return reverse ? matches.reverse() : matches
+  }
+  return <Card as="section" id={title.toLowerCase()} className={(full?'full ':'')+(compact?'dense':'')}
+    onKeyDown={e=>{if(e.key==='Escape') expand(false)}}>
+    <h2><Icon/>{title}</h2>
+    <div className="inside">
+      {tools && <div className="toolbar">
+        <div className="tabs">{tabs.map(([name,Symbol])=>
+          <Chip key={name} aria-pressed={tab===name} onClick={()=>change?.(name)}><Symbol/>{name}</Chip>)}</div>
+        {action}
+        <div className="tools">
+          {typeof children==='function' && <>
+            <Button title="Search" onClick={()=>{find(!finding); search('')}}><Search/></Button>
+            <Button title="Reverse order" aria-pressed={reverse} onClick={()=>sort(!reverse)}><ArrowUpDown/></Button>
+          </>}
+          <Button title={full?'Restore':'Expand'} onClick={()=>expand(!full)}>{full?<Minimize2/>:<Maximize2/>}</Button>
+          <Button title="Compact spacing" aria-pressed={compact} onClick={()=>dense(!compact)}><SlidersHorizontal/></Button>
+          {add && <Button className="new" onClick={()=>add()} aria-label={'New '+title}>New <ChevronDown/></Button>}
+        </div>
+      </div>}
+      {finding && <input autoFocus placeholder={'Search '+title} value={query} onChange={e=>search(e.target.value)}/>}
+      {typeof children==='function'?children(filter):children}
+    </div>
+  </Card>
+}
+
+export function Add({onClick}) {
+  return <Button className="add" onClick={onClick}><Plus/>New page</Button>
+}
+
+export function Meter({rows, color}) {
+  const percent = rows.length ? Math.round(rows.filter(r=>r.done).length*100/rows.length) : 0
+  return <span className="meter" style={{'--color':color}}>{percent}%<progress max="100" value={percent}/></span>
+}

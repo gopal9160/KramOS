@@ -1,0 +1,8 @@
+/* Let Motion own transforms and fades on animated elements. */
+.screen,dialog.ui-modal[open],.saved,.ui-button[aria-pressed=true]{animation:none}
+.ui-button,.rail a,.day-line .round{transition-property:background-color,color,border-color,box-shadow}
+.saved{translate:-50% 0;transform:none}
+.saved span{min-width:0}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after,dialog[open]::backdrop{animation:none!important;transition:none!important}
+}

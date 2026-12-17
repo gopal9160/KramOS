@@ -1,0 +1,25 @@
+.kanban{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.lane{--lane:#aaa;background:#151515;border:1px solid var(--border);border-radius:7px;padding:10px;min-height:140px}
+.lane:nth-child(2){--lane:#80baf5}
+.lane:nth-child(3){--lane:#6fc7a5}
+.lane.over{border-color:var(--lane)}
+.lane h3,.meta,.meta .priority,.milestone,.goal,.checklist div{display:flex;align-items:center;gap:7px;overflow-wrap:anywhere}
+.lane h3{font-size:1rem;margin:3px 2px 13px}
+.lane h3:before{content:'';width:8px;height:8px;background:var(--lane);border-radius:50%}
+.lane h3 span{color:var(--muted);font-weight:400;margin-left:auto}
+.lane article{cursor:grab;margin-bottom:10px;padding:12px}
+.lane article button{font-size:1.04rem;padding:0 0 4px;font-weight:620}
+.meta,.goal,.milestone{color:#bababa;font-size:.92rem}
+.meta{margin-top:7px}
+.waiting{color:#efb37c}
+.lane select{margin:12px 0 0;padding:6px;font-size:.9rem;background:#202020;color:var(--lane)}
+.goal,.milestone{grid-column:1/-1;align-items:baseline}
+.goal{color:#95cfbe}
+.milestone{align-items:center;cursor:pointer}
+.checklist,.dependencies{border:1px solid #414141;border-radius:6px;margin:14px 0;padding:8px;min-width:0}
+.checklist button{color:#90c4f7}
+.checklist legend{padding:0 6px}
+.dependencies label{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+dialog:has(.checklist){width:min(520px,95vw);max-height:90dvh}
+dialog .editor-actions{position:sticky;bottom:-22px;background:#222;padding:12px 0}
+@media(max-width:960px){.kanban{grid-template-columns:1fr}.lane{min-height:80px}}

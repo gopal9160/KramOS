@@ -1,0 +1,49 @@
+import { useEffect, useState } from 'react'
+
+export const read = key => JSON.parse(localStorage.getItem('kram.'+key) ?? '[]')
+export const write = (key,value) => localStorage.setItem('kram.'+key,JSON.stringify(value))
+
+// The original demo rows had numeric IDs. User-created records have UUIDs.
+// Keep edited rows and a recovery copy of the original browser data.
+export function migrate(){
+  if(localStorage.getItem('kram.schema')) return
+  const tasks=read('tasks'), projects=read('projects'), routines=read('routines'), journals=read('journals')
+  const history=Object.keys(localStorage).filter(k=>k.startsWith('kram.habits.'))
+  const taskTitles=['Build dashboard layout','Solve two binary search problems','Update resume','Review React state','Plan the sprint']
+  const names=['Startup Ritual','Read docs','Code daily','Take a break','Solve DSA','Plan tomorrow','Shutdown Ritual']
+  const realTasks=tasks.filter(t=>!(Number.isInteger(t.id)&&taskTitles[t.id-1]===t.title&&!t.duration&&!t.time&&!t.deadline))
+  const realProjects=projects.filter((p,i)=>!(Number.isInteger(p.id)&&p.name===['KramOS','DSA Practice','Internship Prep'][p.id]&&p.status==='active'&&!p.date&&!realTasks.some(t=>t.project===i)))
+  const realHabits=routines.filter(h=>!(Number.isInteger(h.id)&&names[h.id]===h.name&&h.routine===['Morning','Afternoon','Evening'][Math.floor(h.id*3/7)]))
+  const realJournals=journals.filter(j=>!(Number.isInteger(j.id)&&['Mon','Tue','Wed'][j.id]===j.title&&!Object.hasOwn(j,'body')&&j.period==='day'))
+  if((tasks.length||projects.length||routines.length||journals.length||history.length)&&!localStorage.getItem('kram.beforeCleanup')){
+    write('beforeCleanup',{tasks,projects,routines,journals,history:Object.fromEntries(history.map(k=>[k,localStorage.getItem(k)]))})
+  }
+  write('tasks',realTasks.map(t=>({...t,project:projects[t.project]?.id??null})))
+  write('projects',realProjects)
+  write('routines',realHabits)
+  write('journals',realJournals)
+  for(const key of history){
+    const done=JSON.parse(localStorage.getItem(key))
+    localStorage.setItem(key,JSON.stringify(realHabits.filter(h=>done.includes(h.name)).map(h=>h.id)))
+  }
+  localStorage.setItem('kram.schema','2')
+}
+
+export function useSaved(key,initial=[]) {
+  const [value,set]=useState(()=>JSON.parse(localStorage.getItem('kram.'+key))??initial)
+  useEffect(()=>{
+    function sync(e){
+      if(e.key==='kram.'+key && e.newValue!==null) set(JSON.parse(e.newValue))
+    }
+    window.addEventListener('storage',sync)
+    return ()=>window.removeEventListener('storage',sync)
+  },[key])
+  const save=next=>{write(key,next);set(next)}
+  return [value,save]
+}
+export function forgetHabit(id){
+  for(const key of Object.keys(localStorage).filter(k=>k.startsWith('kram.habits.'))){
+    const ids=JSON.parse(localStorage.getItem(key))
+    if(ids.includes(id)) localStorage.setItem(key,JSON.stringify(ids.filter(value=>value!==id)))
+  }
+}
