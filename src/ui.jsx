@@ -46,7 +46,7 @@ export function Modal({close,className='',children,...props}){
   useLayoutEffect(()=>{
     const dialog=ref.current
     dialog.showModal()
-    dialog.querySelector('input[name=title],input[type=search]')?.focus()
+    dialog.querySelector('[data-writing],input[name=title],input[type=search]')?.focus()
     return ()=>dialog.close()
   },[])
   return <AnimatePresence><motion.dialog key="surface" {...surface} {...props} ref={ref}

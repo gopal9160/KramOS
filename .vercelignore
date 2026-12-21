@@ -1,0 +1,8 @@
+.checks/
+.env*
+node_modules/
+dist/
+Open KramOS.cmd
+*.test.mjs
+src/*.test.mjs
+test.mjs

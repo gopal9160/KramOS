@@ -252,6 +252,34 @@ try {
     assert.equal(await planner.locator('.cell article:has-text("Team call")').count(),1)
   }
   console.log('Calendar deletion checks passed')
+  const rescuePage=await browser.newPage({viewport:{width:390,height:900},reducedMotion:'reduce'})
+  rescuePage.setDefaultTimeout(7000)
+  await rescuePage.clock.setFixedTime(new Date(2026,11,16,16,30))
+  await rescuePage.goto(server.resolvedUrls.local[0]+'#calendar')
+  await rescuePage.waitForSelector('.slots')
+  const routines=[
+    {id:'daily',title:'Review pull requests',date:'2026-12-14',repeat:[1,2,3,4,5],time:'09:00',duration:45},
+    {id:'sync',title:'Team sync',date:'2026-12-14',repeat:[1,2,3,4,5],meeting:true,time:'17:00',duration:15},
+    {id:'notes',title:'Write notes',date:'2026-12-16',duration:30},
+    {id:'report',title:'Weekly report',date:'2026-12-16',duration:90}
+  ]
+  const stored=()=>rescuePage.evaluate(()=>JSON.parse(localStorage.getItem('kram.tasks')))
+  await rescuePage.evaluate(rows=>localStorage.setItem('kram.tasks',JSON.stringify(rows)),routines)
+  await rescuePage.reload()
+  await rescuePage.click('button:text("Rescue My Day")')
+  await rescuePage.click('button:text("Next 2 hours")')
+  await rescuePage.selectOption('.rescue-first select','daily@2026-12-16')
+  await rescuePage.locator('.rescue').screenshot({path:'.checks/rescue-repeat.png'})
+  assert.deepEqual(await stored(),routines)
+  await rescuePage.click('button:text("Apply plan")')
+  await rescuePage.waitForSelector('.rescue',{state:'hidden'})
+  assert.match(rescuePage.url(),/#calendar$/)
+  const applied=await stored()
+  assert.deepEqual(applied.slice(0,2),routines.slice(0,2))
+  assert.equal(applied.find(t=>t.id==='daily@2026-12-16').time,'17:15')
+  await rescuePage.click('button:text("Undo plan")')
+  assert.deepEqual(await stored(),routines)
+  console.log('Recurring rescue preview, apply and undo passed')
 } finally {
   server.httpServer.close()
   await browser.close()

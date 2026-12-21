@@ -10,6 +10,7 @@ import {useSaved,forgetHabit,read} from './data'
 import {Trash2,Columns3} from 'lucide-react'
 import {Board,Checklist,Milestones} from './Mission.jsx'
 import QuickTask from './QuickTask'
+import {Journal,JournalEditor,entryTitle,todaysEntry} from './Journal'
 import {Plus} from 'lucide-react'
 import {createsCycle,movementError,withStage,blockers} from './mission.mjs'
 import Panel,{Add,Meter} from './Panel'
@@ -62,6 +63,13 @@ function Workspace(){
   const tasks=React.useMemo(()=>expand(records,today,plusDays(today,1),true),[records,today])
   const [habits,setHabits]=useSaved('routines')
   const [journals,setJournals]=useSaved('journals')
+  const [drafts,setDrafts]=useSaved('journalDrafts')
+  const [writing,setWriting]=useState(false)
+  const quiet=page==='journals'&&writing
+  useEffect(()=>{if(page!=='journals')setWriting(false)},[page])
+  function clearDraft(id){
+    setDrafts(drafts.filter(d=>d.id!==id))
+  }
   const [notes,setNotes]=useSaved('notes')
   const [profile,setProfile]=useSaved('profile','Gopal Krishna')
   const [confirming,confirmDelete]=useState(false)
@@ -93,6 +101,11 @@ function Workspace(){
   }
   const [items,setItems]=useState([])
   const edit=(kind,item={})=>{
+    if(kind==='Journal'){
+      item=drafts.find(d=>d.id===item.id)??{
+        id:crypto.randomUUID(),date:today,period:'day',cover:journals.length%3,...item
+      }
+    }
     setItems(item.subtasks??item.milestones??[])
     find('');confirmDelete(false);setEditor({kind,item})
   }
@@ -125,7 +138,10 @@ function Workspace(){
       setHabits(habits.filter(keep))
     }
     if(kind==='Note') setNotes(notes.filter(keep))
-    if(kind==='Journal') setJournals(journals.filter(keep))
+    if(kind==='Journal'){
+      if(confirming!=='discard')setJournals(journals.filter(keep))
+      clearDraft(item.id)
+    }
     closeEditor()
   }
   useEffect(()=>{
@@ -200,10 +216,6 @@ function Workspace(){
       setProjects(matches(projects,entry)?upsert(projects,entry):[...projects,entry])
       changeStatus(entry.status)
     }
-    if(kind==='Journal'){
-      setJournals(upsert(journals,{...record,cover:item.cover??journals.length%3}))
-      changePeriod(record.period)
-    }
     if(kind==='Habit'){
       if(habits.some(h=>h.name===title&&h.id!==item.id)) return alert('Choose a different habit name.')
 
@@ -227,21 +239,33 @@ function Workspace(){
   const daily=habits.map(h=>({...h,done:done.includes(h.id)}))
   const newTask=()=>edit('Task',{project:project??null,date:view==='quick capture'?'':view==='Tomorrow'?iso(shift(now,1)):today,priority:view==='Priorities'?'P1':'P2'})
   const journal=()=>edit('Journal',{date:today,period})
-  const start=()=>edit('Journal',journals.find(j=>j.date===today&&j.period==='day')??{date:today,period:'day',title:labelDate(now)})
+  const start=()=>edit('Journal',todaysEntry(journals,drafts,today)??{date:today,period:'day'})
   const {kind,item}=editor||{}
   const rescue=()=>{tick(new Date());plan(true)}
-  const undo=lastPlan?.after===records?()=>{setTasks(lastPlan.before);remember(null)}:null
+  const undo=lastPlan?.after===records?()=>{
+    if(localStorage.getItem('kram.tasks')===JSON.stringify(records))setTasks(lastPlan.before)
+    remember(null)
+  }:null
   function capture(raw){
     const {title,day,time,duration}=parseTask(raw)
     const task={id:crypto.randomUUID(),title,date:day==='tomorrow'?iso(shift(now,1)):today,
       time:time||'',duration:duration||30,priority:'P2',done:false,project:null}
     commitTasks([task,...records],task,'Task added')
   }
-  const standalone=['today','goals','focus','insights','calendar'].includes(page)
+  const standalone=['today','goals','focus','insights','calendar','journals'].includes(page)
   return <>
     <Sidebar pages={pages} page={page} profile={profile} edit={edit} session={focus.session}/>
     <motion.main initial={reduced?false:{opacity:0}} animate={{opacity:1}} transition={{duration:reduced?0:.16}} className={'screen screen-'+page} key={page}>
-      {page!=='today'&&<header><h1>{pages[page][0]}</h1>
+      {page==='journals'&&<Journal entries={journals} {...{drafts,today,tasks}} onWriting={setWriting}
+        save={entry=>{
+          setJournals(upsert(journals,{...entry,title:entryTitle(entry)}))
+          if(matches(drafts,entry))clearDraft(entry.id)
+        }}
+        remove={id=>{
+          setJournals(journals.filter(j=>j.id!==id))
+          clearDraft(id)
+        }}/>}
+      {page!=='today'&&page!=='journals'&&<header><h1>{pages[page][0]}</h1>
         <div className="day-actions">
           {page==='workspace'&&<Button className="outline" onClick={start}><ArrowRight/>Start Your Day</Button>}
           {!standalone&&<Button className="new quick-add" onClick={()=>edit('Task',{date:today,project})}><Plus/>Add task <kbd>Alt N</kbd></Button>}
@@ -294,7 +318,7 @@ function Workspace(){
           </Panel>
         </aside>}
         <div className="stack">
-          {(page==='workspace'||page==='journals')&&<Panel title="Journals" icon={Hourglass} tabs={periods.map(p=>[p,Triangle])} tab={period} change={changePeriod} add={journal}>
+          {page==='workspace'&&<Panel title="Journals" icon={Hourglass} tabs={periods.map(p=>[p,Triangle])} tab={period} change={changePeriod} add={journal}>
             {filter=><div className="gallery">{filter(journals.filter(j=>j.period===period)).map(j=>
               <Button className="journal" key={j.id} onClick={()=>edit('Journal',j)}>
                 <span className={'cover art'+j.cover}/><b><CalendarDays color={['#e4b450','#e2914d','#dc6358'][j.cover]}/>{j.title}<Pencil className="hint"/></b>
@@ -338,15 +362,15 @@ function Workspace(){
         </div>
       </div>}
     </motion.main>
+    {!quiet&&<>
     <AnimatePresence>
-    {planning&&<Rescue key={today} tasks={tasks} now={now} close={()=>plan(false)} apply={next=>{
-      const updated=next.reduce((list,t)=>tasks.includes(t)?list:upsert(list,t),records)
+    {planning&&<Rescue key={today} records={records} now={now} close={()=>plan(false)} apply={updated=>{
       remember({before:records,after:updated})
       setTasks(updated)
       plan(false)
       select(null)
       changeView('Today')
-      if(page!=='today'&&page!=='workspace') location.hash='tasks'
+      if(!['today','workspace','calendar'].includes(page)) location.hash='tasks'
     }}/>}
     </AnimatePresence>
     <AnimatePresence>
@@ -354,35 +378,43 @@ function Workspace(){
         edit={records.includes(notice.task)?()=>{edit('Task',notice.task);dismiss()}:null}/>}
     </AnimatePresence>
     <AnimatePresence mode="wait">
-    {editor?<Modal key={kind} aria-labelledby="editor-title" close={closeEditor} className={kind==='Task'?'task-dialog':''}>
+    {editor?<Modal key={kind} aria-labelledby="editor-title" close={closeEditor} className={kind==='Task'?'task-dialog':kind==='Journal'?'journal-dialog':''}>
       <Button className="close" aria-label="Close" onClick={()=>closeEditor()}><X/></Button>
-        <h3 id="editor-title">{confirming?'Delete '+kind.toLowerCase():kind==='Profile'?'Edit profile':kind==='Search'?'Search tasks':(item.id!=null?'Edit ':'New ')+kind}</h3>
+        <h3 id="editor-title">{confirming==='discard'?'Discard draft':confirming?'Delete '+kind.toLowerCase():kind==='Journal'?'Journal':kind==='Profile'?'Edit profile':kind==='Search'?'Search tasks':(item.id!=null?'Edit ':'New ')+kind}</h3>
         {confirming?<div className="confirm-delete">
-          <p>Delete “{item.title??item.name}”?</p>
+          <p>{confirming==='discard'?'Discard unsaved changes? Any previously saved entry will remain.':'Delete “'+(kind==='Journal'?entryTitle(item):item.title??item.name)+'”?'}</p>
           {kind==='Project'&&<p>Linked tasks will be kept without a project.</p>}
           {kind==='Task'&&(item.seriesId||item.repeat)&&<p>Deleting the series removes all dates, including completed and edited occurrences.</p>}
           {kind==='Task'&&!item.seriesId&&!item.repeat&&<p>This removes the task from your calendar, list and board, including its subtasks and dependency links.</p>}
           {kind==='Habit'&&<p>This also removes its check-in history.</p>}
           <div className="editor-actions"><Button onClick={()=>editor.direct?closeEditor():confirmDelete(false)}>Cancel</Button>
           {item.seriesId&&<Button className="danger" onClick={()=>remove(true)}>Delete series</Button>}
-          <Button className="danger" onClick={()=>remove()}>{item.seriesId?'This one only':item.repeat?'Delete series':'Confirm delete'}</Button></div>
+          <Button className="danger" onClick={()=>remove()}>{confirming==='discard'?'Confirm discard':item.seriesId?'This one only':item.repeat?'Delete series':'Confirm delete'}</Button></div>
         </div>:null}
         {editor.direct?null:kind==='Search'?<>
           <input type="search" autoFocus placeholder="Search tasks" value={search} onChange={e=>find(e.target.value)}/>
           {tasks.filter(t=>t.title.toLowerCase().includes(search.toLowerCase())).map(t=><Button key={t.id} onClick={()=>edit('Task',t)}>{t.title}</Button>)}
-        </>:kind==='Task'?<form hidden={confirming} onSubmit={save}>
+        </>:kind==='Journal'?<JournalEditor {...{item,tasks}} hidden={!!confirming}
+          original={matches(journals,item)} draft={matches(drafts,item)}
+          saveDraft={next=>setDrafts(upsert(drafts,next))}
+          discard={()=>confirmDelete('discard')} remove={()=>confirmDelete(true)}
+          saveEntry={next=>{
+            setJournals(upsert(journals,next))
+            clearDraft(next.id)
+            changePeriod(next.period)
+            closeEditor()
+          }}/>:kind==='Task'?<form hidden={confirming} onSubmit={save}>
           <QuickTask key={item.id??'new'} item={item} series={records.find(t=>t.id===item.seriesId&&t.repeat)}
             editSeries={()=>edit('Task',records.find(t=>t.id===item.seriesId))} projects={projects} tasks={tasks} items={items} setItems={setItems} now={now} remove={()=>confirmDelete(true)}/>
         </form>:<form hidden={confirming} key={kind} onSubmit={save}>
           <label>Title<input required autoFocus name="title" pattern=".*\S.*" defaultValue={item.title??item.name}/></label>
-          {['Journal','Project'].includes(kind)&&<label>Date<input type="date" name="date" defaultValue={item.date}/></label>}
+          {kind==='Project'&&<label>Date<input type="date" name="date" defaultValue={item.date}/></label>}
           {kind==='Note'&&<Options name="area" values={['',...groups.map(g=>g[0])]} value={item.area}/>}
-          {kind==='Journal'&&<Options name="period" values={periods} value={item.period}/>}
           {kind==='Habit'&&<Options name="routine" values={routines} value={item.routine}/>}
           {kind==='Project'&&<label>Goal<input name="goal" defaultValue={item.goal} placeholder="Optional project goal"/></label>}
           {kind==='Project'&&<Options name="status" values={['active','upcoming','later']} value={item.status}/>}
           {kind==='Project'&&<Checklist label="Milestone" items={items} onChange={setItems}/>}
-          {['Note','Journal'].includes(kind)&&<label>Notes<textarea rows="6" name="body" defaultValue={item.body}/></label>}
+          {kind==='Note'&&<label>Notes<textarea rows="6" name="body" defaultValue={item.body}/></label>}
           <div className="editor-actions">
             <Button className="new">Save</Button>
             {item.id!=null&&<Button type="button" className="danger" onClick={()=>confirmDelete(true)}><Trash2/>Delete</Button>}
@@ -390,6 +422,7 @@ function Workspace(){
         </form>}
     </Modal>:null}
     </AnimatePresence>
+    </>}
   </>
 }
 function habitHistory(date,habits){

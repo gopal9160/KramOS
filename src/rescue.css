@@ -5,7 +5,17 @@
 .rescue-trigger {background:#204838;color:#9de3c4;border:1px solid #32654f;padding:5px 10px}
 .rescue-trigger:hover {background:#285944}
 .rescue {width:min(510px,94vw);padding:24px;font-size:14px;max-height:90dvh}
-.rescue h3 {font-size:21px;margin-bottom:8px}
+.rescue h3 {font-size:21px;margin:0 0 8px;letter-spacing:-.035em}
+.rescue-presets{display:flex;gap:5px;margin:16px 0 2px;background:#181a19;padding:4px;border-radius:10px}
+.rescue-presets button{flex:1;justify-content:center;white-space:nowrap;padding:8px 3px;color:#c2c9c6;font-size:13px;border-radius:7px}
+.rescue-presets [aria-pressed=true]{background:#294238;color:var(--mint)}
+.rescue-first{display:flex;align-items:center;gap:14px;white-space:nowrap}
+.rescue-first select{flex:1;min-width:0;text-overflow:ellipsis;margin:0}
+.rescue-map{position:relative;overflow:hidden;background:#393c3a;border-radius:6px;height:7px;margin:12px 0 16px}
+.rescue-map i{position:absolute;height:100%;box-shadow:inset -1px 0 #222}
+.rescue-map .work{background:var(--mint)}
+.rescue-map .reserved{background:repeating-linear-gradient(120deg,#808780 0 3px,#626962 3px 6px)}
+.rescue .actions{position:sticky;bottom:-24px;background:#222;border-top:1px solid #383838;padding:12px 0;margin:14px 0 -12px}
 .rescue h3 svg,.budget div:last-child b {color:#7bd6b2}
 .rescue p,.block small {color:#b8b8b8;line-height:1.5;font-size:13px}
 .rescue label {margin:12px 0;font-size:13px}
@@ -28,6 +38,8 @@
 .task time {white-space:nowrap}
 @media(max-width:550px){
   .rescue {padding:15px}
+  .rescue .actions{bottom:-15px}
+  .rescue-presets button{font-size:12px}
   .budget b {font-size:14px}
   .task {flex-wrap:wrap}
   .task .priority {display:flex!important;gap:3px;align-items:center}

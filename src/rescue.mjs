@@ -1,4 +1,29 @@
 import {blockers} from './mission.mjs'
+import {expand,plusDays} from './repeat.mjs'
+
+// Only carry yesterday's generated entries into the preview if they can
+// reserve time after midnight. Ordinary overdue tasks already exist in records.
+export function planningTasks(records,today){
+  const yesterday=plusDays(today,-1)
+  return expand(records,yesterday,today).filter(t=>
+    t.originalDate!==yesterday || t.fixed || t.meeting || records.includes(t))
+}
+
+export function mergePlan(records,tasks,plan,tomorrow){
+  const updates=new Map()
+  const originals=new Map(tasks.map(t=>[t.id,t]))
+  for(const task of applyPlan(tasks,plan,tomorrow)){
+    const old=originals.get(task.id)
+    if(!old || task.date!==old.date || task.time!==old.time || task.duration!==old.duration)
+      updates.set(task.id,task)
+  }
+  const next=records.map(t=>{
+    const update=updates.get(t.id)
+    updates.delete(t.id)
+    return update||t
+  })
+  return [...next,...updates.values()]
+}
 // All intervals are local minutes, inclusive at the start, exclusive at the end.
 export function minutes(time) {
   const [h, m] = time.split(':').map(Number)
@@ -21,7 +46,7 @@ export function freeSlots(start, end, busy) {
   return gaps
 }
 
-export function planDay(tasks, {today, start, end, pause, includeInbox}) {
+export function planDay(tasks, {today, start, end, pause, includeInbox, firstId}) {
   const busy = pause ? [pause] : []
   const work = []
   const blocked = []
@@ -59,9 +84,12 @@ export function planDay(tasks, {today, start, end, pause, includeInbox}) {
   }))
   const changes = new Map()
   const remaining = []
-  // Earliest hard deadline first. Break ties by priority, then original plan date.
-  work.sort((a,b) => (a.deadline || 'z').localeCompare(b.deadline || 'z') ||
+  // A manual choice wins the first fitting slot. Surface any deadline it displaces.
+  const urgentDeadline=t=>t.deadline?.slice(0,10)<=today?t.deadline:'z'
+  work.sort((a,b) => Number(b.id===firstId)-Number(a.id===firstId) ||
+    urgentDeadline(a).localeCompare(urgentDeadline(b)) ||
     (a.priority || 'P2').localeCompare(b.priority || 'P2') ||
+    (a.deadline || 'z').localeCompare(b.deadline || 'z') ||
     (a.date || 'z').localeCompare(b.date || 'z'))
   for (const task of work) {
     const duration = task.duration || 30
@@ -86,7 +114,7 @@ export function planDay(tasks, {today, start, end, pause, includeInbox}) {
     }
   }
   timeline.sort((a,b)=>a.start-b.start)
-  return {timeline, capacity, changes, remaining, warnings, blocked,
+  return {timeline, capacity, changes, remaining, warnings, blocked, work,
     workload:work.reduce((sum,t)=>sum+(t.duration||30),0)}
 }
 
@@ -99,6 +127,7 @@ export function applyPlan(tasks, plan, tomorrow) {
     // Never silently push an urgent task past its deadline.
     const unscheduled = {...t, time:'', date:item.urgent?t.date:tomorrow, duration:item.duration}
     if (!item.partial) return [unscheduled]
-    return [{...t,...scheduled},{...unscheduled,id:crypto.randomUUID(),title:t.title+' (continued)'}]
+    const {seriesId,originalDate,...continuation}=unscheduled
+    return [{...t,...scheduled},{...continuation,id:crypto.randomUUID(),title:t.title+' (continued)'}]
   })
 }

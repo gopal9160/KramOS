@@ -1,11 +1,32 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {applyPlan, freeSlots, planDay} from './rescue.mjs'
+import {applyPlan, freeSlots, planDay,planningTasks,mergePlan} from './rescue.mjs'
 
 const today='2026-12-16', tomorrow='2026-12-17'
 const window={today,start:540,end:660}
 const task={id:1,date:today,title:'Study',duration:60}
 const call={id:2,date:today,title:'Call',meeting:true,time:'09:30',duration:30}
+
+test('a chosen task can go first and displaced deadlines stay visible',()=>{
+  const due={...task,id:3,deadline:today+'T10:00'}
+  const plan=planDay([due,task],{...window,firstId:task.id})
+  assert.equal(plan.changes.get(task.id).time,'09:00')
+  assert.equal(plan.remaining[0].urgent,true)
+})
+test('a repeating meeting protects midnight and only today’s changed task is stored',()=>{
+  const repeat=[0,1,2,3,4,5,6]
+  const records=[{...task,repeat,date:'2026-12-14'},{...call,time:'23:30',duration:60,repeat,date:'2026-12-14'}]
+  const tasks=planningTasks(records,today)
+  const plan=planDay(tasks,{today,start:0,end:90})
+  assert.equal(plan.workload,60)
+  const next=mergePlan(records,tasks,plan,tomorrow)
+  assert.deepEqual(next.slice(0,2),records)
+  assert.equal(next.length,3)
+  assert.equal(next[2].time,'00:30')
+  assert.equal(next[2].originalDate,today)
+  assert.equal(planningTasks(next,today).filter(t=>t.seriesId===1).length,1)
+  assert.equal(planningTasks(next,tomorrow).find(t=>t.originalDate===tomorrow&&t.seriesId===1).time,undefined)
+})
 
 test('a fixed block crossing midnight reserves the next morning',()=>{
   const overnight={...call,date:'2026-12-15',time:'23:30',duration:60}
