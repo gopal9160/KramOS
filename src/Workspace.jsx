@@ -6,7 +6,7 @@ import {Hourglass, Gamepad2, Folder, CircleCheck, CircleUser, Layers, Zap, Arrow
   Square, SquareCheck, List, Flame, Sun, Moon, Sunrise, Check, Code, BookOpen, Laptop, Target,
   Coffee, ArrowRightCircle, History, CalendarCheck, Download, AlertCircle, X,
   Briefcase, Brain, Notebook, Pen, CalendarDays, Pencil, FolderOpen} from 'lucide-react'
-import {useSaved,forgetHabit,read,write} from './data'
+import {useSaved,forgetHabit,read,write,currentTasks} from './data'
 import {Trash2,Columns3} from 'lucide-react'
 import {Board,Checklist,Milestones} from './Mission.jsx'
 import QuickTask from './QuickTask'
@@ -26,6 +26,8 @@ import {expand,deleteScheduled,plusDays} from './repeat.mjs'
 import {parseTask} from './quick.mjs'
 import {WorkspaceSearch,Backups} from './Tools'
 import './tools.css'
+import {AccountProvider,AccountButton,AccountPanel} from './Account'
+import {useAccount} from './accountState'
 
 const routines=['Morning','Afternoon','Evening']
 const symbols=[Sunrise,BookOpen,Code,Coffee,Laptop,Target,Moon]
@@ -44,6 +46,7 @@ function upsert(items,item){
 }
 
 function Workspace(){
+  const {prompt,user}=useAccount()
   const route=()=>Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):location.hash?'workspace':'today'
   const [page,navigate]=useState(route)
   const focus=useFocus()
@@ -87,7 +90,7 @@ function Workspace(){
   const [status,changeStatus]=useState('active')
   const [view,changeView]=useState('Not Done Yet')
   const [project,select]=useState(null)
-  const [editor,setEditor]=useState(null)
+  const [editor,setEditor]=useState(()=>prompt?{kind:'Account',item:{}}:null)
   const [planning,plan]=useState(false)
   const [lastPlan,remember]=useState(null)
   const [notice,notify]=useState(null)
@@ -97,7 +100,7 @@ function Workspace(){
   function commitTasks(next,task,message){
     setTasks(next)
     notify({id:crypto.randomUUID(),message,task,after:next,undo:()=>{
-      if(localStorage.getItem('kram.tasks')===JSON.stringify(next)) setTasks(records)
+      if(currentTasks(next)) setTasks(records)
     }})
   }
   const [items,setItems]=useState([])
@@ -248,7 +251,7 @@ function Workspace(){
   const {kind,item}=editor||{}
   const rescue=()=>{tick(new Date());plan(true)}
   const undo=lastPlan?.after===records?()=>{
-    if(localStorage.getItem('kram.tasks')===JSON.stringify(records))setTasks(lastPlan.before)
+    if(currentTasks(records))setTasks(lastPlan.before)
     remember(null)
   }:null
   function capture(raw){
@@ -259,7 +262,8 @@ function Workspace(){
   }
   const standalone=['today','goals','focus','insights','calendar','journals'].includes(page)
   return <>
-    <Sidebar pages={pages} page={page} profile={profile} edit={edit} session={focus.session}/>
+    <Sidebar pages={pages} page={page} profile={profile} edit={edit} session={focus.session}
+      account={<AccountButton open={()=>edit('Account')}/>}/>
     <motion.main initial={reduced?false:{opacity:0}} animate={{opacity:1}} transition={{duration:reduced?0:.16}} className={'screen screen-'+page} key={page}>
       {page==='journals'&&<Journal entries={journals} {...{drafts,today,tasks}} onWriting={setWriting}
         save={entry=>{
@@ -385,7 +389,7 @@ function Workspace(){
     <AnimatePresence mode="wait">
     {editor?<Modal key={kind} aria-labelledby="editor-title" close={closeEditor} className={kind==='Task'?'task-dialog':kind==='Journal'?'journal-dialog':''}>
       <Button className="close" aria-label="Close" onClick={()=>closeEditor()}><X/></Button>
-        <h3 id="editor-title">{confirming==='discard'?'Discard draft':confirming?'Delete '+kind.toLowerCase():kind==='Journal'?'Journal':kind==='Profile'?'Profile and backups':kind==='Menu'?'All pages':kind==='Search'?'Search workspace':(item.id!=null?'Edit ':'New ')+kind}</h3>
+        <h3 id="editor-title">{confirming==='discard'?'Discard draft':confirming?'Delete '+kind.toLowerCase():kind==='Account'?(user?'Account and sync':'Sign in'):kind==='Journal'?'Journal':kind==='Profile'?'Profile and backups':kind==='Menu'?'All pages':kind==='Search'?'Search workspace':(item.id!=null?'Edit ':'New ')+kind}</h3>
         {confirming?<div className="confirm-delete">
           <p>{confirming==='discard'?'Discard unsaved changes? Any previously saved entry will remain.':'Delete “'+(kind==='Journal'?entryTitle(item):item.title??item.name)+'”?'}</p>
           {kind==='Project'&&<p>Linked tasks will be kept without a project.</p>}
@@ -396,7 +400,7 @@ function Workspace(){
           {item.seriesId&&<Button className="danger" onClick={()=>remove(true)}>Delete series</Button>}
           <Button className="danger" onClick={()=>remove()}>{confirming==='discard'?'Confirm discard':item.seriesId?'This one only':item.repeat?'Delete series':'Confirm delete'}</Button></div>
         </div>:null}
-        {editor.direct?null:kind==='Search'||kind==='Menu'?<WorkspaceSearch {...{pages,edit,today}} close={closeEditor} menu={kind==='Menu'}
+        {editor.direct?null:kind==='Account'?<AccountPanel close={closeEditor}/>:kind==='Search'||kind==='Menu'?<WorkspaceSearch {...{pages,edit,today}} close={closeEditor} menu={kind==='Menu'}
           collections={{Task:tasks,Project:projects,Goal:goals,Habit:habits,Note:notes,Journal:[...drafts,...journals.filter(j=>!matches(drafts,j))]}}/>
         :kind==='Journal'?<JournalEditor {...{item,tasks}} hidden={!!confirming}
           original={matches(journals,item)} draft={matches(drafts,item)}
@@ -431,8 +435,7 @@ function Workspace(){
   </>
 }
 function habitHistory(date,habits){
-  const key='kram.habits.'+new Date(date+'T12:00:00').toDateString()
-  const names=JSON.parse(localStorage.getItem(key)??'[]')
+  const names=read('habits.'+new Date(date+'T12:00:00').toDateString())
   return habits.map(h=>({done:names.includes(h.id)}))
 }
 function Options({name,values,value}){
@@ -442,5 +445,5 @@ export function mount(recover){
   createRoot(document.getElementById('root'),{onUncaughtError:error=>{
     console.error(error)
     setTimeout(recover,0)
-  }}).render(<Workspace/>)
+  }}).render(<AccountProvider><Workspace/></AccountProvider>)
 }

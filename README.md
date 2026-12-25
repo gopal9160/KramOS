@@ -24,7 +24,11 @@ Open [Today](http://127.0.0.1:5174/#today). Keep the protocol, hostname, browser
 
 ## Data and recovery
 
-KramOS uses localStorage. No account, server database or automatic cross-device sync is configured. Anyone using the same browser profile can view the workspace. Clearing site data or closing a private browsing session can erase it.
+Signed out, KramOS stores guest records in this browser. Anyone with the same browser profile can see them. Clearing site data can erase them.
+
+On [KramOS](https://kramos.vercel.app), choose **Sign in**, enter your email and type the one-time code in KramOS. On your original device, choose **Import browser data** to copy your guest workspace into your account. This leaves the original guest data visible after signing out. Only import your own data. Use the same email on your other devices. A new browser reads the account before allowing changes.
+
+Cloud changes are batched as you type. Wait for **Synced** before leaving. Unsent edits are held in memory and can be lost if a tab closes. Active tabs check for updates every 20 seconds and on focus. Close the editor to receive updates, or select **Sync now** from the account menu. Separate edits merge by record ID. When two devices edit one record, review the conflict and download a backup before choosing a version. The request limit is 4,000,000 bytes per workspace including JSON overhead.
 
 Download a backup before switching devices, browser profiles or domains. The JSON file contains personal information and journal text in plain text. Keep it private. The export includes task series, projects, goals, habits and check-ins, journal entries and drafts, notes, completed focus sessions and any saved display name. It excludes running timers.
 
@@ -38,7 +42,11 @@ npm run build
 npm run test:browser
 ```
 
-The browser checks use installed Microsoft Edge via playwright-core, isolated browser profiles and temporary Vite previews. Screenshots go to `.checks/`. Publish the built `dist/` directory to an HTTPS static host at its root. Hash routes require no server rewrites. Verify on the intended production origin before discarding any previous backups.
+The browser checks use installed Microsoft Edge via playwright-core, isolated browser profiles and temporary Vite previews. Screenshots go to `.checks/`. The cloud browser test uses local Postgres via PGlite and a simulated email provider. No email is sent. Vite alone runs guest mode.
+
+Deploy the **repository root** with Vercel, including `api/cloud.mjs`. Set server-side `DATABASE_URL` and `NEON_AUTH_BASE_URL` through the Neon integration. Enable email sign-in on the same Neon branch and allow the exact production origin in Neon Auth. For another host, also set `KRAMOS_ORIGIN` to its HTTPS origin. The database role creates and owns the private `kramos.workspaces` table. Never put a database credential in a Vite public variable.
+
+The API uses an HttpOnly session cookie and asks Neon Auth for the verified user on each sync. It scopes SQL to that user and rejects stale writes. Signed-in work is stored as readable JSON by the database service. It is not end-to-end encrypted. Keep separate backups and sign out on shared devices.
 
 ## Code map
 

@@ -4,6 +4,7 @@ import {Button,Chip} from './ui'
 import {useReducedMotion} from 'framer-motion'
 import {journalDate,monthDays,streak} from './journalDates.mjs'
 import './journal.css'
+import {useAccount} from './accountState'
 
 const names={day:'Daily',week:'Weekly',month:'Monthly',quarter:'Quarterly',year:'Yearly'}
 const prompts={
@@ -166,6 +167,7 @@ export function Journal({entries,drafts,today,tasks,onWriting,save,remove}){
 }
 
 export function JournalEditor({item,original,draft,saveDraft,saveEntry,discard,remove,tasks,hidden,inline=false,today,onError}){
+  const {user,status}=useAccount()
   const [entry,set]=useState(item)
   const [saved,mark]=useState(false)
   const written=useRef(!!(item.title||item.body))
@@ -217,7 +219,7 @@ export function JournalEditor({item,original,draft,saveDraft,saveEntry,discard,r
     {guide&&<div className="writing-prompts">{prompts[entry.period].map(text=><Chip key={text} onClick={()=>{append(text);show(false)}}><Plus/>{text}</Chip>)}</div>}
     <textarea ref={body} data-writing autoFocus={!inline} aria-label="Journal entry" placeholder={prompts[entry.period][0]} value={entry.body||''} onChange={e=>update({body:e.target.value})}/>
     {error&&<p role="alert">{error}</p>}
-    <div className="writing-status"><span>{words} {words===1?'word':'words'}</span><span role="status">{error?'':inline?(saved?'Saved':''):draft?'Draft saved in this browser':''}</span></div>
+    <div className="writing-status"><span>{words} {words===1?'word':'words'}</span><span role="status">{error?'':user?status:inline?(saved?'Saved':''):draft?'Draft saved in this browser':''}</span></div>
     {!inline&&<div className="editor-actions">
       {original&&<Button type="button" className="danger" onClick={remove}><Trash2/>Delete</Button>}
       {draft&&<Chip onClick={discard}><RotateCcw/>Discard draft</Chip>}

@@ -1,9 +1,19 @@
 import { useEffect, useState } from 'react'
 
-export const read = key => JSON.parse(localStorage.getItem('kram.'+key) ?? '[]')
+let cloud=null
+export const store=()=>cloud?.store??localStorage
+export const read = key => JSON.parse(store().getItem('kram.'+key) ?? '[]')
+export const currentTasks=records=>store().getItem('kram.tasks')===JSON.stringify(records)
+export function bindWorkspace(sync){
+  cloud=sync
+}
+export function publishRemote(){
+  window.dispatchEvent(new Event('kram-refresh'))
+}
 export function write(key,value){
   try{
-    localStorage.setItem('kram.'+key,JSON.stringify(value))
+    store().setItem('kram.'+key,JSON.stringify(value))
+    cloud?.changed()
     document.getElementById('write-failure')?.remove()
   }catch(error){
     // Journal editors handle failed saves inline and keep the text available.
@@ -47,20 +57,26 @@ export function migrate(){
 }
 
 export function useSaved(key,initial=[]) {
-  const [value,set]=useState(()=>JSON.parse(localStorage.getItem('kram.'+key))??initial)
+  const [value,set]=useState(()=>JSON.parse(store().getItem('kram.'+key))??initial)
   useEffect(()=>{
-    function sync(e){
-      if(e.key==='kram.'+key && e.newValue!==null) set(JSON.parse(e.newValue))
+    function sync(){
+      const raw=store().getItem('kram.'+key)
+      set(previous=>JSON.stringify(previous)===raw?previous:JSON.parse(raw)??initial)
     }
-    window.addEventListener('storage',sync)
-    return ()=>window.removeEventListener('storage',sync)
+    const local=e=>{if(!cloud&&e.key==='kram.'+key)sync()}
+    window.addEventListener('kram-refresh',sync)
+    window.addEventListener('storage',local)
+    return ()=>{
+      window.removeEventListener('kram-refresh',sync)
+      window.removeEventListener('storage',local)
+    }
   },[key])
   const save=next=>{write(key,next);set(next)}
   return [value,save]
 }
 export function forgetHabit(id){
-  for(const key of Object.keys(localStorage).filter(k=>k.startsWith('kram.habits.'))){
-    const ids=JSON.parse(localStorage.getItem(key))
+  for(const key of Object.keys(store()).filter(k=>k.startsWith('kram.habits.'))){
+    const ids=JSON.parse(store().getItem(key))
     if(ids.includes(id)) write(key.slice(5),ids.filter(value=>value!==id))
   }
 }

@@ -3,6 +3,8 @@ import {Download,Upload,ArrowUpRight,Plus,Search} from 'lucide-react'
 import {Button} from './ui'
 import {backup,restore,validateBackup} from './backup.mjs'
 import {entryTitle} from './Journal'
+import {useAccount} from './accountState'
+import {store,publishRemote} from './data'
 
 export function WorkspaceSearch({collections,pages,edit,close,today,menu}){
   const [query,change]=useState('')
@@ -49,7 +51,7 @@ export function WorkspaceSearch({collections,pages,edit,close,today,menu}){
   </div>
 }
 
-function download(file){
+export function download(file){
   const link=document.createElement('a')
   link.href=URL.createObjectURL(new Blob([JSON.stringify(file)],{type:'application/json'}))
   link.download='KramOS-'+file.created.replaceAll(':','-')+'.json'
@@ -58,6 +60,7 @@ function download(file){
 }
 
 export function Backups(){
+  const {sync}=useAccount()
   const [pending,review]=useState(null)
   const [message,report]=useState('')
   async function load(event){
@@ -75,21 +78,25 @@ export function Backups(){
   }
   function apply(){
     try{
-      download(backup(localStorage))
-      restore(localStorage,pending)
-      location.reload()
+      download(backup(store()))
+      restore(store(),pending)
+      if(sync){
+        sync.changed()
+        publishRemote()
+        review(null)
+      }else location.reload()
     }catch{report('Restore failed. Check available browser storage and try again.')}
   }
   return <div className="backups">
-    <h4>Browser data</h4>
-    <p>Your work stays in this browser. Backups include private journal entries in plain text. Keep the file somewhere safe.</p>
+    <h4>{sync?'Account data':'Browser data'}</h4>
+    <p>{sync?'Restores sync to all devices.':'Your work stays in this browser.'} Backups include private journal entries in plain text. Keep the file somewhere safe.</p>
     {pending?<div>
-      <p>Replace this browser’s data with {pending.data.tasks.length} task records, {pending.data.journals.length} journals and all other saved work from this file? Any active timer will stop.</p>
+      <p>Replace {sync?'your account’s data':'this browser’s data'} with {pending.data.tasks.length} task records, {pending.data.journals.length} journals and all other saved work from this file? Any active timer will stop.</p>
       <p>Close other KramOS tabs first. A copy of your current data will download before restoring.</p>
       <div className="editor-actions"><Button onClick={()=>review(null)}>Cancel</Button>
       <Button className="danger" onClick={apply}>Replace and restore</Button></div>
     </div>:<div className="backup-actions">
-      <Button onClick={()=>{try{download(backup(localStorage))}catch{report('Could not read browser data.')}}}><Download/>Download backup</Button>
+      <Button onClick={()=>{try{download(backup(store()))}catch{report('Could not read workspace data.')}}}><Download/>Download backup</Button>
       <label><Upload/>Restore<input aria-label="Restore backup" type="file" accept=".json,application/json" onChange={load}/></label>
     </div>}
     {message&&<p role="alert">{message}</p>}

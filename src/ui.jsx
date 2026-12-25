@@ -70,7 +70,7 @@ export function Toast({notice,dismiss,edit}){
   </motion.div></AnimatePresence>
 }
 
-export function Sidebar({page,pages,profile,edit,session}){
+export function Sidebar({page,pages,profile,edit,session,account}){
   const feedback=useFeedback(.985)
   return <motion.nav {...useFeedback(.999)} className="rail" aria-label="KramOS">
     <motion.a {...feedback} href="#today" className="wordmark" aria-label="KramOS">
@@ -82,6 +82,7 @@ export function Sidebar({page,pages,profile,edit,session}){
         <Icon/>{name}{key==='focus'&&session&&<small>{session.end?'Live':'Paused'}</small>}
       </motion.a>)}</div>
     <Button className="all-pages" aria-label="All pages" onClick={()=>edit('Menu')}><Menu/></Button>
+    {account}
     <Button className="identity" aria-label="Profile and backups" onClick={()=>edit('Profile',{title:profile})}>
       <b>{profile[0].toUpperCase()}</b><span>{profile}<small>Profile and backups</small></span><ChevronRight/>
     </Button>

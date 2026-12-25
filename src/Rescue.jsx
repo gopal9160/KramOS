@@ -4,6 +4,7 @@ import {Zap, X, Lock, ArrowRight} from 'lucide-react'
 import {iso, shift, Priority} from './Calendar'
 import {mergePlan,planningTasks,clock,minutes,planDay} from './rescue.mjs'
 import './rescue.css'
+import {currentTasks} from './data'
 
 function duration(n){
   return [n>=60 && Math.floor(n/60)+'h', (n%60 || !n) && n%60+'m'].filter(Boolean).join(' ')
@@ -53,7 +54,7 @@ export default function Rescue({now,records,close,apply}){
       report('The start time has passed. Pick a fresh planning window.')
       return
     }
-    if(localStorage.getItem('kram.tasks')!==JSON.stringify(records)){
+    if(!currentTasks(records)){
       report('Tasks changed in another window. Refresh before planning again.')
       return
     }
