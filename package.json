@@ -9,7 +9,9 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "test": "node --test src/*.test.mjs",
+    "test:browser": "node test.mjs && node schedule.test.mjs && node journal.test.mjs && node tools.test.mjs"
   },
   "name": "kramos",
   "private": true,

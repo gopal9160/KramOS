@@ -10,7 +10,11 @@ export function iso(date) {
 export function shift(date, n) {
   return new Date(date.getFullYear(),date.getMonth(),date.getDate()+n)
 }
-export function Priority({task}) {
+export function Priority({task,change}) {
+  if(change)return <select className={'rank '+(task.priority||'P2')} value={task.priority||'P2'}
+    aria-label={'Priority of '+task.title} onChange={e=>change(task,e.target.value)}>
+    <option value="P1">High</option><option value="P2">Normal</option><option value="P3">Low</option>
+  </select>
   return <span className={'priority '+(task.priority || 'P2')}>{task.priority || 'P2'}</span>
 }
 

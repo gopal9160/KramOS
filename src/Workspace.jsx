@@ -6,7 +6,7 @@ import {Hourglass, Gamepad2, Folder, CircleCheck, CircleUser, Layers, Zap, Arrow
   Square, SquareCheck, List, Flame, Sun, Moon, Sunrise, Check, Code, BookOpen, Laptop, Target,
   Coffee, ArrowRightCircle, History, CalendarCheck, Download, AlertCircle, X,
   Briefcase, Brain, Notebook, Pen, CalendarDays, Pencil, FolderOpen} from 'lucide-react'
-import {useSaved,forgetHabit,read} from './data'
+import {useSaved,forgetHabit,read,write} from './data'
 import {Trash2,Columns3} from 'lucide-react'
 import {Board,Checklist,Milestones} from './Mission.jsx'
 import QuickTask from './QuickTask'
@@ -24,6 +24,8 @@ import {Today,Goals,Insights,Focus,useFocus,pages} from './Today.jsx'
 import './motion.css'
 import {expand,deleteScheduled,plusDays} from './repeat.mjs'
 import {parseTask} from './quick.mjs'
+import {WorkspaceSearch,Backups} from './Tools'
+import './tools.css'
 
 const routines=['Morning','Afternoon','Evening']
 const symbols=[Sunrise,BookOpen,Code,Coffee,Laptop,Target,Moon]
@@ -71,13 +73,13 @@ function Workspace(){
     setDrafts(drafts.filter(d=>d.id!==id))
   }
   const [notes,setNotes]=useSaved('notes')
-  const [profile,setProfile]=useSaved('profile','Gopal Krishna')
+  const [profile,setProfile]=useSaved('profile','My workspace')
   const [confirming,confirmDelete]=useState(false)
   const habitKey='habits.'+now.toDateString()
   const done=read(habitKey)
   const [,refresh]=useState(0)
   function setDone(ids){
-    localStorage.setItem('kram.'+habitKey,JSON.stringify(ids))
+    write(habitKey,ids)
     refresh(n=>n+1)
   }
   const [period,changePeriod]=useState('day')
@@ -88,7 +90,6 @@ function Workspace(){
   const [editor,setEditor]=useState(null)
   const [planning,plan]=useState(false)
   const [lastPlan,remember]=useState(null)
-  const [search,find]=useState('')
   const [notice,notify]=useState(null)
   const dismiss=useCallback(()=>notify(null),[])
   const closeEditor=()=>setEditor(null)
@@ -107,7 +108,7 @@ function Workspace(){
       }
     }
     setItems(item.subtasks??item.milestones??[])
-    find('');confirmDelete(false);setEditor({kind,item})
+    confirmDelete(false);setEditor({kind,item})
   }
   useEffect(()=>{
     const params=new URLSearchParams(location.search)
@@ -165,6 +166,10 @@ function Workspace(){
     commitTasks(upsert(records,updated),updated,stage==='Done'?'Task completed':'Task moved')
   }
   const toggle=t=>move(t,t.done?'To do':'Done')
+  function prioritize(t,priority){
+    const updated={...t,priority}
+    commitTasks(upsert(records,updated),updated,'Priority updated')
+  }
   const check=name=>setDone(done.includes(name)?done.filter(n=>n!==name):[...done,name])
   const visit=index=>{
     select(index)
@@ -247,9 +252,9 @@ function Workspace(){
     remember(null)
   }:null
   function capture(raw){
-    const {title,day,time,duration}=parseTask(raw)
+    const {title,day,time,duration,priority}=parseTask(raw)
     const task={id:crypto.randomUUID(),title,date:day==='tomorrow'?iso(shift(now,1)):today,
-      time:time||'',duration:duration||30,priority:'P2',done:false,project:null}
+      time:time||'',duration:duration||30,priority:priority||'P2',done:false,project:null}
     commitTasks([task,...records],task,'Task added')
   }
   const standalone=['today','goals','focus','insights','calendar','journals'].includes(page)
@@ -273,7 +278,7 @@ function Workspace(){
           {undo && <Button onClick={undo}>Undo plan</Button>}
         </div>
       </header>}
-      {page==='today'&&<Today {...{now,profile,tasks,daily,check,toggle,edit,focus,rescue,undo,capture}} startJournal={start}/>}
+      {page==='today'&&<Today {...{now,tasks,daily,check,toggle,edit,focus,rescue,undo,capture,prioritize}} startJournal={start}/>}
       {page==='focus'&&<Focus {...{focus,tasks,now}}/>}
       {page==='insights'&&<Insights {...{tasks,now,focus}}/>}
       {page==='goals'&&<Goals {...{goals,projects,tasks,edit}} toggle={g=>setGoals(upsert(goals,{...g,done:!g.done}))}/>}
@@ -293,7 +298,7 @@ function Workspace(){
             <article className="profile">
               <div><img src={portrait} alt=""/></div>
               <Button onClick={()=>edit('Profile',{title:profile})}><CircleUser/>{profile}<Pencil/></Button>
-              <p>Good {now.getHours()<12?'morning':now.getHours()<17?'afternoon':'evening'}, {profile.split(' ')[0]}</p>
+              <p>{labelDate(now)}</p>
               <em>Habits</em>
               {daily.map(h=>{const Icon=symbols[h.icon];return <Button key={h.id} onClick={()=>check(h.id)} className={h.done?'finished':''}><Icon color={palette[h.icon]}/>{h.name}</Button>})}
               <em>Tasks</em>
@@ -353,7 +358,7 @@ function Workspace(){
                 {!!blockers(t,tasks).length&&<small className="waiting">Blocked</small>}
                 {!!t.subtasks?.length&&<small>{t.subtasks.filter(s=>s.done).length}/{t.subtasks.length}</small>}
                 <span><Folder/>{projects.find(p=>p.id===t.project)?.name || 'No project'}</span>
-                <time>{t.time&&t.time+' · '}{t.duration||30}m</time><Priority task={t}/>
+                <time>{t.time&&t.time+' · '}{t.duration||30}m</time><Priority task={t} change={prioritize}/>
                 <input aria-label={'Complete '+t.title} type="checkbox" checked={t.done} onChange={()=>toggle(t)}/>
               </div>)}<Add onClick={newTask}/></>}</>}
           </Panel>}
@@ -380,7 +385,7 @@ function Workspace(){
     <AnimatePresence mode="wait">
     {editor?<Modal key={kind} aria-labelledby="editor-title" close={closeEditor} className={kind==='Task'?'task-dialog':kind==='Journal'?'journal-dialog':''}>
       <Button className="close" aria-label="Close" onClick={()=>closeEditor()}><X/></Button>
-        <h3 id="editor-title">{confirming==='discard'?'Discard draft':confirming?'Delete '+kind.toLowerCase():kind==='Journal'?'Journal':kind==='Profile'?'Edit profile':kind==='Search'?'Search tasks':(item.id!=null?'Edit ':'New ')+kind}</h3>
+        <h3 id="editor-title">{confirming==='discard'?'Discard draft':confirming?'Delete '+kind.toLowerCase():kind==='Journal'?'Journal':kind==='Profile'?'Profile and backups':kind==='Menu'?'All pages':kind==='Search'?'Search workspace':(item.id!=null?'Edit ':'New ')+kind}</h3>
         {confirming?<div className="confirm-delete">
           <p>{confirming==='discard'?'Discard unsaved changes? Any previously saved entry will remain.':'Delete “'+(kind==='Journal'?entryTitle(item):item.title??item.name)+'”?'}</p>
           {kind==='Project'&&<p>Linked tasks will be kept without a project.</p>}
@@ -391,10 +396,9 @@ function Workspace(){
           {item.seriesId&&<Button className="danger" onClick={()=>remove(true)}>Delete series</Button>}
           <Button className="danger" onClick={()=>remove()}>{confirming==='discard'?'Confirm discard':item.seriesId?'This one only':item.repeat?'Delete series':'Confirm delete'}</Button></div>
         </div>:null}
-        {editor.direct?null:kind==='Search'?<>
-          <input type="search" autoFocus placeholder="Search tasks" value={search} onChange={e=>find(e.target.value)}/>
-          {tasks.filter(t=>t.title.toLowerCase().includes(search.toLowerCase())).map(t=><Button key={t.id} onClick={()=>edit('Task',t)}>{t.title}</Button>)}
-        </>:kind==='Journal'?<JournalEditor {...{item,tasks}} hidden={!!confirming}
+        {editor.direct?null:kind==='Search'||kind==='Menu'?<WorkspaceSearch {...{pages,edit,today}} close={closeEditor} menu={kind==='Menu'}
+          collections={{Task:tasks,Project:projects,Goal:goals,Habit:habits,Note:notes,Journal:[...drafts,...journals.filter(j=>!matches(drafts,j))]}}/>
+        :kind==='Journal'?<JournalEditor {...{item,tasks}} hidden={!!confirming}
           original={matches(journals,item)} draft={matches(drafts,item)}
           saveDraft={next=>setDrafts(upsert(drafts,next))}
           discard={()=>confirmDelete('discard')} remove={()=>confirmDelete(true)}
@@ -407,7 +411,7 @@ function Workspace(){
           <QuickTask key={item.id??'new'} item={item} series={records.find(t=>t.id===item.seriesId&&t.repeat)}
             editSeries={()=>edit('Task',records.find(t=>t.id===item.seriesId))} projects={projects} tasks={tasks} items={items} setItems={setItems} now={now} remove={()=>confirmDelete(true)}/>
         </form>:<form hidden={confirming} key={kind} onSubmit={save}>
-          <label>Title<input required autoFocus name="title" pattern=".*\S.*" defaultValue={item.title??item.name}/></label>
+          <label>{kind==='Profile'?'Display name':'Title'}<input required autoFocus name="title" pattern=".*\S.*" defaultValue={item.title??item.name}/></label>
           {kind==='Project'&&<label>Date<input type="date" name="date" defaultValue={item.date}/></label>}
           {kind==='Note'&&<Options name="area" values={['',...groups.map(g=>g[0])]} value={item.area}/>}
           {kind==='Habit'&&<Options name="routine" values={routines} value={item.routine}/>}
@@ -420,6 +424,7 @@ function Workspace(){
             {item.id!=null&&<Button type="button" className="danger" onClick={()=>confirmDelete(true)}><Trash2/>Delete</Button>}
           </div>
         </form>}
+        {kind==='Profile'&&<Backups/>}
     </Modal>:null}
     </AnimatePresence>
     </>}
@@ -433,4 +438,9 @@ function habitHistory(date,habits){
 function Options({name,values,value}){
   return <label>{name}<select name={name} defaultValue={value}>{values.map(v=><option key={v}>{v}</option>)}</select></label>
 }
-createRoot(document.getElementById('root')).render(<Workspace/>)
+export function mount(recover){
+  createRoot(document.getElementById('root'),{onUncaughtError:error=>{
+    console.error(error)
+    setTimeout(recover,0)
+  }}).render(<Workspace/>)
+}

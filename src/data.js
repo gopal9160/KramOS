@@ -1,7 +1,24 @@
 import { useEffect, useState } from 'react'
 
 export const read = key => JSON.parse(localStorage.getItem('kram.'+key) ?? '[]')
-export const write = (key,value) => localStorage.setItem('kram.'+key,JSON.stringify(value))
+export function write(key,value){
+  try{
+    localStorage.setItem('kram.'+key,JSON.stringify(value))
+    document.getElementById('write-failure')?.remove()
+  }catch(error){
+    // Journal editors handle failed saves inline and keep the text available.
+    if(!['journals','journalDrafts'].includes(key)){
+      const warning=document.getElementById('write-failure')||document.createElement('p')
+      warning.id='write-failure'
+      warning.setAttribute('role','alert')
+      warning.textContent='Change not saved. Check browser storage and try again.'
+      const dialog=document.querySelector('dialog[open]')
+      if(dialog)dialog.prepend(warning)
+      else document.body.prepend(warning)
+    }
+    throw error
+  }
+}
 
 // The original demo rows had numeric IDs. User-created records have UUIDs.
 // Keep edited rows and a recovery copy of the original browser data.
@@ -44,6 +61,6 @@ export function useSaved(key,initial=[]) {
 export function forgetHabit(id){
   for(const key of Object.keys(localStorage).filter(k=>k.startsWith('kram.habits.'))){
     const ids=JSON.parse(localStorage.getItem(key))
-    if(ids.includes(id)) localStorage.setItem(key,JSON.stringify(ids.filter(value=>value!==id)))
+    if(ids.includes(id)) write(key.slice(5),ids.filter(value=>value!==id))
   }
 }

@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from 'react'
 import {Sun,Target,Layers,CalendarDays,Repeat2,BookOpen,ChartNoAxesColumn,Headphones,
   ListChecks,LayoutGrid,Plus,Check,ArrowUpRight,Play,Pause,RotateCcw,ChevronRight,Clock3,Feather,Zap} from 'lucide-react'
-import {iso,shift} from './Calendar'
+import {iso,shift,Priority} from './Calendar'
 import {useSaved,read} from './data'
 import {nextAction} from './today.mjs'
 import {blockers} from './mission.mjs'
@@ -48,23 +48,23 @@ function Round({done,onClick,title}){
   return <Button className="round" aria-label={(done?'Undo ':'Complete ')+title} aria-pressed={done} onClick={onClick}>{done&&<Check/>}</Button>
 }
 
-export function Today({now,profile,tasks,daily,check,toggle,edit,focus,startJournal,rescue,undo,capture}){
+export function Today({now,tasks,daily,check,toggle,edit,focus,startJournal,rescue,undo,capture,prioritize}){
   const today=iso(now)
   const {task,reason,upcoming}=nextAction(tasks,today,now.getHours()*60+now.getMinutes())
   const rows=tasks.filter(t=>t.date===today||(!t.done&&t.date&&t.date<today)||(!t.done&&!t.date))
     .sort((a,b)=>Number(a.done)-Number(b.done)||(a.time||'z').localeCompare(b.time||'z'))
   const [draft,type]=useState('')
   const add=()=>edit('Task',{date:today})
-  const greeting=now.getHours()<12?'morning':now.getHours()<17?'afternoon':'evening'
+  const [showAll,expand]=useState(false)
+  const completed=rows.filter(t=>t.done).length
   return <div className="day-home">
     <div className="day-head">
-      <div><span>{now.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}</span>
-      <h1>Good {greeting}, {profile.split(' ')[0]}.</h1></div>
-      <Button className="mint" onClick={add}><Plus/>Add task</Button>
+      <div><h1>Today</h1><span>{now.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}</span></div>
+      <Button className="secondary" onClick={add}><Plus/>Add task</Button>
     </div>
     <Card className="spotlight">
-      <div className="eyebrow"><span/>{focus.session?'Focus session':upcoming?'Up next':task?'Do now':'Today'}</div>
-      <h2>{focus.session?.title||task?.title||(rows.some(r=>!r.done)?'Your tasks are waiting on other work.':rows.length?'You’re all caught up.':'What matters today?')}</h2>
+      {(focus.session||task)&&<div className="eyebrow">{focus.session?'Focus session':upcoming?'Up next':'Do now'}</div>}
+      <h2>{focus.session?.title||task?.title||(rows.some(r=>!r.done)?'Finish the blocking tasks first':rows.length?'You’re all caught up':'What matters today?')}</h2>
       {focus.session?<a className="mint" href="#focus">Return to focus <ArrowUpRight/></a>:task?<>
         <p><Clock3/>{task.duration||30} min <i/> {reason}</p>
         <div className="spot-actions">
@@ -78,21 +78,27 @@ export function Today({now,profile,tasks,daily,check,toggle,edit,focus,startJour
           if(!draft.trim()) return
           capture(draft.trim())
           type('')
-        }}><input aria-label="First priority" placeholder="Type a priority…" required value={draft} onChange={e=>type(e.target.value)}/><Button className="mint">Add</Button></form>}
+        }}><input aria-label="First priority" placeholder="Your first task" required value={draft} onChange={e=>type(e.target.value)}/><Button className="mint">Add</Button></form>}
     </Card>
     <div className="day-grid">
       <Card className="day-list">
         <div className="list-title"><h3>My day</h3><a href="#calendar"><CalendarDays/>Calendar</a></div>
-        <div className="day-line"><Button onClick={rescue}><Zap/>Rescue My Day</Button>{undo&&<Button onClick={undo}>Undo plan</Button>}</div>
-        {rows.slice(0,6).map(t=><div key={t.id} className="day-line">
+        <div className="day-line plan-row"><Button onClick={rescue}><Zap/>Rescue My Day</Button>{undo&&<Button onClick={undo}>Undo plan</Button>}
+          {!!rows.length&&<small>{completed} of {rows.length} done</small>}
+        </div>
+        {!rows.length&&<p className="empty-list">Tasks due today and unfinished work appear here.</p>}
+        {rows.slice(0,showAll?rows.length:6).map(t=><div key={t.id} className="day-line">
           <Round title={t.title} done={t.done} onClick={()=>toggle(t)}/>
           <Button onClick={()=>edit('Task',t)} className={t.done?'finished':''}>{t.title}</Button>
           <small>{blockers(t,tasks).length?'Blocked':!t.date?'Inbox':t.date<today?'Overdue':t.time|| (t.duration||30)+' min'}</small>
+          <Priority task={t} change={prioritize}/>
         </div>)}
+        {rows.length>6&&<Button className="day-link" onClick={()=>expand(!showAll)}>{showAll?'Show less':'Show '+(rows.length-6)+' more'}</Button>}
         <a className="day-link" href="#tasks">All tasks <ArrowUpRight/></a>
       </Card>
       <Card className="day-list">
-        <div className="list-title"><h3>Habits</h3><a href="#habits">{daily.filter(h=>h.done).length} / {daily.length}<ChevronRight/></a></div>
+        <div className="list-title"><h3>Habits</h3><a href="#habits">{daily.length?daily.filter(h=>h.done).length+' of '+daily.length+' done':'Manage'}<ChevronRight/></a></div>
+        {!daily.length&&<p className="empty-list">Pick a routine you want to repeat every day.</p>}
         {daily.map(h=><div key={h.id} className="day-line">
           <Round done={h.done} title={h.name} onClick={()=>check(h.id)}/>
           <Button onClick={()=>edit('Habit',h)} className={h.done?'finished':''}>{h.name}</Button>
@@ -122,13 +128,17 @@ export function Focus({focus,tasks,now}){
 }
 
 export function Insights({tasks,now,focus}){
-  const week=Array.from({length:7},(_,i)=>shift(now,i-6))
-  const days=week.map(date=>({
+  const week=Array.from({length:91},(_,i)=>shift(now,i-90))
+  const history=week.map(date=>({
+    date:iso(date),
     day:date.toLocaleDateString('en-US',{weekday:'short'}),
     habits:read('habits.'+date.toDateString()).length,
     tasks:tasks.filter(t=>t.done&&t.completedOn===iso(date)).length,
     focus:focus.log.filter(l=>l.date===iso(date)).reduce((n,l)=>n+l.minutes,0)
   }))
+  const days=history.slice(-7)
+  const [selected,pick]=useState(null)
+  const detail=history.find(d=>d.date===selected)||days.at(-1)
   return <Card className="report"><h3>Last seven days</h3>
     <div className="week-chart">{days.map(d=><div key={d.day}>
       <strong>{d.tasks+d.habits}</strong>
@@ -137,6 +147,11 @@ export function Insights({tasks,now,focus}){
     </div>)}</div>
     <p>Completed tasks and habit check-ins</p>
     {['tasks','habits','focus'].map((k,i)=><div className="day-line" key={k}>{['Tasks completed','Habit check-ins','Minutes in finished focus sessions'][i]}<b>{days.reduce((sum,d)=>sum+d[k],0)}</b></div>)}
+    <h3>Activity over 13 weeks</h3>
+    <div className="activity">{history.map(d=><button key={d.date} aria-label={d.date+' · '+d.tasks+' tasks, '+d.habits+' habits, '+d.focus+' minutes'}
+      aria-pressed={detail.date===d.date} data-level={Math.min(4,d.tasks+d.habits+Number(d.focus>0))}
+      onClick={()=>pick(d.date)}/>)}</div>
+    <p aria-live="polite">{detail.date} · {detail.tasks} tasks · {detail.habits} habits · {detail.focus} min focused</p>
   </Card>
 }
 

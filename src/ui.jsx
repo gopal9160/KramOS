@@ -1,8 +1,8 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {motion,useReducedMotion,usePresence,AnimatePresence} from 'framer-motion'
-import {Search,ChevronRight,CheckCircle2,Zap} from 'lucide-react'
+import {Search,ChevronRight,CheckCircle2,Zap,Menu} from 'lucide-react'
 
-export const spring={type:'spring',duration:0.23,bounce:0.12}
+export const spring={type:'spring',duration:0.2,bounce:0}
 const instant={duration:0}
 export function useFeedback(scale=0.98){
   const reduce=useReducedMotion()
@@ -12,8 +12,7 @@ export function useFeedback(scale=0.98){
     initial:reduce?false:{opacity:0,y:quiet?5:2},
     animate:{opacity:1,y:0},
     exit:{opacity:0,y:reduce?0:3},
-    whileHover:reduce?undefined:{filter:'brightness(1.055)'},
-    whileTap:reduce?undefined:{scale},
+    whileTap:reduce||quiet?undefined:{scale},
     transition:reduce?instant:spring
   }
 }
@@ -82,8 +81,9 @@ export function Sidebar({page,pages,profile,edit,session}){
       <motion.a {...feedback} key={key} href={'#'+key} aria-current={page===key?'page':undefined}>
         <Icon/>{name}{key==='focus'&&session&&<small>{session.end?'Live':'Paused'}</small>}
       </motion.a>)}</div>
-    <Button className="identity" aria-label={'Edit '+profile} onClick={()=>edit('Profile',{title:profile})}>
-      <b>{profile[0].toUpperCase()}</b>{profile}<ChevronRight/>
+    <Button className="all-pages" aria-label="All pages" onClick={()=>edit('Menu')}><Menu/></Button>
+    <Button className="identity" aria-label="Profile and backups" onClick={()=>edit('Profile',{title:profile})}>
+      <b>{profile[0].toUpperCase()}</b><span>{profile}<small>Profile and backups</small></span><ChevronRight/>
     </Button>
   </motion.nav>
 }

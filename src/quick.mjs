@@ -6,7 +6,11 @@ export function parseTask(input) {
     const length=title.match(/\s+(?:for\s+)?(\d{1,4})\s*(m|min|mins|minutes?|h|hr|hrs|hours?)$/i)
     const time=title.match(/\s+(?:at\s+)?(?:(\d{1,2})(?::(\d\d))?\s*(am|pm)|(\d{1,2}):(\d\d))$/i)
     const day=title.match(/\s+(today|tomorrow|tmr)$/i)
-    if(length && !fields.duration){
+    const priority=title.match(/\s+!([123])$/)
+    if(priority&&!fields.priority){
+      fields.priority='P'+priority[1]
+      title=title.slice(0,priority.index)
+    } else if(length && !fields.duration){
       const n=Number(length[1])*(/^h/i.test(length[2])?60:1)
       if(n<1||n>1440) break
       fields.duration=n

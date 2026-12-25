@@ -21,12 +21,13 @@ export default function QuickTask({item,series,editSeries,projects,tasks,items,s
   const [panel,open]=useState('')
   const [meeting,setMeeting]=useState(!!item.meeting)
   const [fixed,lock]=useState(!!item.fixed)
-  const [priority,setPriority]=useState(item.priority||'P2')
+  const [chosenPriority,setPriority]=useState(null)
   const [color,paint]=useState(item.color||'')
   const [days,repeat]=useState(item.repeat||[])
   const [until,end]=useState(item.until||'')
   const [project,chooseProject]=useState(String(item.project??''))
   const parsed=editing||literal?{title:raw.trim()}:parseTask(raw)
+  const priority=chosenPriority??parsed.priority??item.priority??'P2'
   const today=iso(now), tomorrow=iso(shift(now,1))
   const date=manual.date??(parsed.day==='tomorrow'?tomorrow:parsed.day?today:item.date??today)
   const nextQuarter=Math.min(1439,Math.ceil((now.getHours()*60+now.getMinutes()+1)/15)*15)
@@ -54,7 +55,7 @@ export default function QuickTask({item,series,editSeries,projects,tasks,items,s
     {!editing&&<div className="example">
       {literal?<Button type="button" onClick={()=>keep(false)}>Read dates and times again</Button>
         :parsed.title!==raw.trim()?<><span>Task · {parsed.title}</span><Button type="button" onClick={()=>keep(true)}>Keep full title</Button></>
-        :<span>Try “Read tomorrow at 6pm for 45m”</span>}
+        :<span>Try “Read tomorrow at 6pm for 45m !1” for high priority</span>}
     </div>}
     <input type="hidden" name="savedTitle" value={parsed.title}/>
     <input type="hidden" name="date" value={scheduled}/>
