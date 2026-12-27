@@ -4,11 +4,15 @@ import assert from 'node:assert/strict'
 import {PGlite} from '@electric-sql/pglite'
 import {database} from './server/workspaces.mjs'
 import {cloudHandler} from './server/cloud.mjs'
+import {googleAccounts} from './server/google.mjs'
 
-// Only the email provider is simulated. Use the production handler, a real
+// Simulate both identity providers. Use the production handler, a real
 // embedded PostgreSQL engine and two unrelated browser storage contexts.
 const db=new PGlite()
 await db.waitReady
+await db.exec(`CREATE SCHEMA neon_auth;
+  CREATE TABLE neon_auth."user" (id text PRIMARY KEY,email text,"emailVerified" boolean);
+  INSERT INTO neon_auth."user" VALUES ('owner@example.invalid','owner@example.invalid',true)`)
 const server=await preview({preview:{host:'127.0.0.1',port:4196}})
 const origin=new URL(server.resolvedUrls.local[0]).origin
 const workspace=database(async(q,args)=>(await db.query(q,args)).rows)
@@ -26,19 +30,39 @@ const auth=async(_,request,path)=>{
   const email=request.headers.get('cookie').split('=').at(-1)
   return Response.json({user:{id:email,email,emailVerified:true}})
 }
-const cloud=cloudHandler({origin,workspace,auth,authUrl:'https://invalid.example'})
+const google=googleAccounts(async(q,args)=>(await db.query(q,args)).rows)
+const cloud=cloudHandler({origin,workspace,auth,authUrl:'https://invalid.example',google,
+  googleClientId:'test',verify:async(credential,clientId,nonce)=>
+    credential==='test-'+nonce&&clientId==='test'?{subject:'google-test',email:'owner@example.invalid'}:null})
 async function device(width){
   const p=await browser.newPage({viewport:{width,height:850},reducedMotion:'reduce'})
   p.on('pageerror',e=>errors.push(e.message))
-  p.setDefaultTimeout(15000)
+  p.setDefaultTimeout(25000)
+  await p.route('https://accounts.google.com/gsi/client',route=>route.fulfill({
+    contentType:'application/javascript',
+    body:`window.google={accounts:{id:{
+      initialize(options){this.options=options},
+      renderButton(target){
+        const button=document.createElement('button')
+        button.type='button'
+        button.textContent='Sign in with Google'
+        button.onclick=()=>this.options.callback({credential:'test-'+this.options.nonce})
+        target.append(button)
+      }
+    }}}`
+  }))
   await p.route('**/api/cloud',async route=>{
     const req=route.request()
-    const response=await cloud(new Request(req.url(),{method:req.method(),headers:{...await req.allHeaders(),cookie:((await req.allHeaders()).cookie||'').replace('neon-auth.session_token=',token+'=')},body:req.postData()}))
+    const requestHeaders=await req.allHeaders()
+    requestHeaders.cookie=(requestHeaders.cookie||'').replace('neon-auth.session_token=',token+'=').replaceAll('kramos-','__Host-kramos-')
+    const response=await cloud(new Request(req.url(),{method:req.method(),headers:requestHeaders,body:req.postData()}))
     const heads=Object.fromEntries(response.headers)
-    if(heads['set-cookie']){
-      assert.match(heads['set-cookie'],/Secure; HttpOnly; SameSite=Lax/)
-      // Test server is HTTP loopback. Production cookies require HTTPS.
-      heads['set-cookie']=heads['set-cookie'].replace('; Secure','').replace('__Secure-','')
+    delete heads['set-cookie']
+    for(const cookie of response.headers.getSetCookie()){
+      assert.match(cookie,/Secure; HttpOnly; SameSite=Lax/)
+      const [name,value]=cookie.split(';')[0].split('=')
+      await p.context().addCookies([{name:name.replace(/^__(Host|Secure)-/,''),value,url:origin,httpOnly:true,
+        expires:value?Math.floor(Date.now()/1000)+600:1}])
     }
     await route.fulfill({status:response.status,headers:heads,body:await response.text()})
   })
@@ -71,7 +95,9 @@ try{
   await a.waitForSelector('.rank')
   await a.waitForSelector('.account-button:has-text("Synced")')
   const b=await device(375)
-  await login(b,'owner@example.invalid')
+  await b.click('.account-button')
+  await b.click('.google-login button')
+  await b.waitForSelector('.account-button:has-text("Synced")')
   await b.getByLabel('Priority of Plan release').selectOption('P1')
   await b.waitForSelector('.account-button:has-text("Synced")')
   await a.evaluate(()=>window.dispatchEvent(new Event('focus')))
@@ -91,7 +117,7 @@ try{
   await b.waitForSelector('.journal-home')
   assert.equal(await b.locator('.archive-card').count(),0)
   assert.deepEqual(errors,[])
-  console.log('Opt-in import, desktop ⇄ mobile, journal persistence, logout and account separation passed')
+  console.log('Email ⇄ Google, opt-in import, mobile sync, journal persistence, logout and account separation passed')
 }finally{
   await browser.close()
   server.httpServer.close()

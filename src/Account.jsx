@@ -1,4 +1,4 @@
-import React,{useEffect,useState} from 'react'
+import React,{useEffect,useRef,useState} from 'react'
 import {Account,useAccount} from './accountState'
 import {Cloud,CloudOff,LogIn,LogOut,Mail,RefreshCw} from 'lucide-react'
 import {Button} from './ui'
@@ -95,11 +95,70 @@ export function AccountButton({open}){
   </Button>
 }
 
+let googleScript
+function loadGoogle(){
+  if(window.google?.accounts?.id)return Promise.resolve(window.google.accounts.id)
+  if(!googleScript)googleScript=new Promise((resolve,reject)=>{
+    const script=document.createElement('script')
+    script.src='https://accounts.google.com/gsi/client'
+    script.async=true
+    script.onload=()=>resolve(window.google.accounts.id)
+    script.onerror=()=>{googleScript=null;script.remove();reject(Error('Google unavailable'))}
+    document.head.append(script)
+  })
+  return googleScript
+}
+
+function GoogleButton({login}){
+  const element=useRef(null)
+  const latest=useRef(login)
+  latest.current=login
+  const [visible,show]=useState(false)
+  useEffect(()=>{
+    let active=true
+    async function setup(){
+      const config=await call('google-options')
+      if(!active||!config.enabled)return
+      const id=await loadGoogle()
+      if(!active)return
+      id.initialize({client_id:config.clientId,nonce:config.nonce,auto_select:false,
+        callback:result=>{if(active)latest.current(result.credential)}})
+      const target=element.current
+      id.renderButton(target,{theme:'outline',type:'standard',size:'large',text:'signin_with',
+        shape:'rectangular',width:Math.min(400,Math.floor(target.clientWidth))})
+      show(true)
+    }
+    setup().catch(()=>show(false))
+    return ()=>{active=false}
+  },[])
+  return <div className={'google-login'+(visible?' ready':'')}>
+    <div ref={element}/>
+    {visible&&<span>or use email</span>}
+  </div>
+}
+
 function SignIn({user,sync}){
   const [address,set]=useState(user?.email||'')
   const [sent,send]=useState(false)
   const [busy,wait]=useState(false)
   const [message,report]=useState('')
+  function finish(){
+    localStorage.setItem(sessionHint,crypto.randomUUID())
+    if(user)return sync.flush(true)
+    location.reload()
+  }
+  async function login(credential){
+    if(busy||!credential)return
+    wait(true)
+    report('')
+    try{
+      await call('google',{credential,account:user?.id})
+      await finish()
+    }catch(error){
+      report(error.status===409?'Use the Google account linked to this workspace or sign in by email.':
+        'Google sign-in didn’t finish. Try again with Gmail or Google Workspace, or use an email code.')
+    }finally{wait(false)}
+  }
   async function submit(e){
     e.preventDefault()
     const email=address.trim().toLowerCase()
@@ -112,9 +171,7 @@ function SignIn({user,sync}){
         send(true)
       }else{
         await call('verify',{email,otp})
-        localStorage.setItem(sessionHint,crypto.randomUUID())
-        if(user)await sync.flush()
-        else location.reload()
+        await finish()
       }
     }catch(error){
       report(error.status===429?'Too many attempts. Wait a few minutes and retry.':
@@ -123,7 +180,8 @@ function SignIn({user,sync}){
     }finally{wait(false)}
   }
   return <form className="cloud-form" onSubmit={submit}>
-    <p>{sent?'Enter the one-time code sent to '+address+'.':'Use your email to sign in or create a KramOS account. You choose whether to import work from this browser.'}</p>
+    <p>{sent?'Enter the one-time code sent to '+address+'.':'Use the same email on every device to open your workspace.'}</p>
+    {!sent&&!busy&&<GoogleButton login={login}/>}
     {sent?<label>Verification code<input key="otp" autoFocus name="otp" required autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{4,10}" maxLength={10}/></label>:
       <label>Email<input key="email" type="email" autoFocus required autoComplete="email" maxLength={254} readOnly={!!user} value={address} onChange={e=>set(e.target.value)}/></label>}
     {message&&<p role="alert">{message}</p>}

@@ -26,7 +26,7 @@ Open [Today](http://127.0.0.1:5174/#today). Keep the protocol, hostname, browser
 
 Signed out, KramOS stores guest records in this browser. Anyone with the same browser profile can see them. Clearing site data can erase them.
 
-On [KramOS](https://kramos.vercel.app), choose **Sign in**, enter your email and type the one-time code in KramOS. On your original device, choose **Import browser data** to copy your guest workspace into your account. This leaves the original guest data visible after signing out. Only import your own data. Use the same email on your other devices. A new browser reads the account before allowing changes.
+On [KramOS](https://kramos.vercel.app), choose **Sign in**. Use Google when available or enter your email and type the one-time code in KramOS. Use the same verified email on every device to open your existing workspace. On your original device, choose **Import browser data** to copy your guest workspace into your account. This leaves the original guest data visible after signing out. Only import your own data. A new browser reads the account before allowing changes.
 
 Cloud changes are batched as you type. Wait for **Synced** before leaving. Unsent edits are held in memory and can be lost if a tab closes. Active tabs check for updates every 20 seconds and on focus. Close the editor to receive updates, or select **Sync now** from the account menu. Separate edits merge by record ID. When two devices edit one record, review the conflict and download a backup before choosing a version. The request limit is 4,000,000 bytes per workspace including JSON overhead.
 
@@ -42,11 +42,19 @@ npm run build
 npm run test:browser
 ```
 
-The browser checks use installed Microsoft Edge via playwright-core, isolated browser profiles and temporary Vite previews. Screenshots go to `.checks/`. The cloud browser test uses local Postgres via PGlite and a simulated email provider. No email is sent. Vite alone runs guest mode.
+The browser checks use installed Microsoft Edge via playwright-core, isolated browser profiles and temporary Vite previews. Screenshots go to `.checks/`. The cloud browser test uses local Postgres via PGlite and simulated Google and email providers. No email is sent. Vite alone runs guest mode.
 
 Deploy the **repository root** with Vercel, including `api/cloud.mjs`. Set server-side `DATABASE_URL` and `NEON_AUTH_BASE_URL` through the Neon integration. Enable email sign-in on the same Neon branch and allow the exact production origin in Neon Auth. For another host, also set `KRAMOS_ORIGIN` to its HTTPS origin. The database role creates and owns the private `kramos.workspaces` table. Never put a database credential in a Vite public variable.
 
-The API uses an HttpOnly session cookie and asks Neon Auth for the verified user on each sync. It scopes SQL to that user and rejects stale writes. Signed-in work is stored as readable JSON by the database service. It is not end-to-end encrypted. Keep separate backups and sign out on shared devices.
+The API uses an HttpOnly session cookie and checks the active session on each sync. It scopes SQL to that user and rejects stale writes. Signed-in work is stored as readable JSON by the database service. It is not end-to-end encrypted. Keep separate backups and sign out on shared devices.
+
+### Google sign-in
+
+1. Configure the KramOS consent screen and a **Web application** OAuth client in [Google Auth Platform](https://console.cloud.google.com/auth/clients).
+2. Add `https://kramos.vercel.app` under **Authorized JavaScript origins**. The button uses the popup flow. No redirect URL or Google client secret is required.
+3. Set the public web client ID as `GOOGLE_CLIENT_ID` in the Vercel production environment and redeploy. Without it, only email sign-in is shown.
+
+Google sign-in accepts verified Gmail and Google Workspace accounts. For a Google account backed by an external email provider, use an email code. Google sessions last up to 30 days and can be revoked with **Sign out**. Sign in once with each method using the same email to confirm that both show the same workspace.
 
 ## Code map
 

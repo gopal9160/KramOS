@@ -10,6 +10,10 @@
 .cloud-form input:not([type=checkbox]){font-size:16px;border-radius:8px;margin:8px 0 0;padding:12px}
 .cloud-form button{min-height:40px;justify-content:center}
 .cloud-form button:disabled{opacity:.6;cursor:wait}
+.cloud-form{grid-template-columns:minmax(0,1fr)}
+.google-login:not(.ready){position:absolute;width:calc(100% - 48px);visibility:hidden}
+.google-login span{display:flex;align-items:center;gap:12px;margin-top:16px;font-size:12px;color:var(--muted)}
+.google-login span::before,.google-login span::after{content:'';height:1px;flex:1;background:var(--border)}
 .guest-import{border-block:1px solid var(--border);padding-block:16px}
 .guest-import h4{margin:0 0 8px}
 .guest-import .mint{margin-top:12px}
