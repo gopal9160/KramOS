@@ -55,8 +55,8 @@ export function freeSlots(start, end, busy) {
   return gaps
 }
 
-export function planDay(tasks, {today, start, end, pause, includeInbox, firstId}) {
-  const busy = pause ? [pause] : []
+export function planDay(tasks, {today, start, end, pause, includeInbox, firstId, reservations=[]}) {
+  const busy = pause ? [...reservations,pause] : [...reservations]
   const work = []
   const blocked = []
   const prerequisites=new Set(tasks.flatMap(t=>t.dependsOn||[]))

@@ -10,7 +10,16 @@
 .schedule button[aria-pressed=true]{background:#273d35;color:var(--mint)}
 .schedule-options{margin:12px 0;color:#b8bfbc;font-size:13px}
 .schedule-options select{margin:0;padding:6px;width:auto;border:0;background:var(--bg);cursor:pointer}
-.schedule-options button:nth-child(3){margin-left:auto;color:var(--mint)}
+.schedule-options .schedule-rescue{margin-left:auto;color:var(--mint)}
+.calendar-source,.calendar-message,.google-details a{display:flex;align-items:center;gap:4px}
+.calendar-source .linked,.google-details a,.calendar-message button{color:var(--mint)}
+.calendar-message{width:100%;flex-wrap:wrap;color:#f3ba96}
+.google-details{max-width:min(420px,94vw);overflow-wrap:anywhere}
+.google-details h3{padding-right:30px}
+.google-details p{line-height:1.6;color:#c1cac6;margin:14px 0}
+.google-details a{width:fit-content;padding:7px 0}
+.schedule article[data-google=true]>button{touch-action:auto;cursor:pointer}
+.schedule article[data-google=true]>button:hover{background:#ffffff0a}
 .unscheduled{display:grid;gap:4px;margin-bottom:12px}
 .agenda-scroll{background:var(--paper);border:1px solid var(--line);border-radius:20px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#494d4b transparent}
 .schedule .month-table{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));min-width:720px}

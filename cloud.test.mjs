@@ -31,7 +31,19 @@ const auth=async(_,request,path)=>{
   return Response.json({user:{id:email,email,emailVerified:true}})
 }
 const google=googleAccounts(async(q,args)=>(await db.query(q,args)).rows)
+let calendarEvents=[]
+let calendarLinked=true
+const calendar={
+  async read(){
+    return calendarLinked?{status:'connected',events:calendarEvents,calendars:1}:{status:'disconnected'}
+  },
+  async disconnect(){
+    calendarLinked=false
+    return {status:'disconnected'}
+  }
+}
 const cloud=cloudHandler({origin,workspace,auth,authUrl:'https://invalid.example',google,
+  calendar,
   googleClientId:'test',verify:async(credential,clientId,nonce)=>
     credential==='test-'+nonce&&clientId==='test'?{subject:'google-test',email:'owner@example.invalid'}:null})
 async function device(width){
@@ -108,6 +120,42 @@ try{
   await b.waitForSelector('.account-button:has-text("Synced")')
   await a.evaluate(()=>window.dispatchEvent(new Event('focus')))
   await a.waitForFunction(()=>document.querySelector('.rank')?.value==='P1')
+  const local=new Date()
+  local.setHours(10,0,0,0)
+  const date=[local.getFullYear(),local.getMonth()+1,local.getDate()].map(v=>String(v).padStart(2,'0')).join('-')
+  const meeting={id:'meet',title:'Project huddle',start:local.toISOString(),end:new Date(+local+3600000).toISOString(),
+    link:'https://calendar.google.com/calendar/event',calendar:'Team',colorId:'3',busy:true,recurring:true}
+  calendarEvents=[meeting,{...meeting,id:'day',title:'Team offsite',allDay:true,busy:false,
+    start:date,end:new Date(Date.parse(date)+86400000).toISOString().slice(0,10)}]
+  for(const page of [a,b]){
+    await page.goto(origin+'/#calendar')
+    await page.waitForSelector('.date-strip [data-google]:has-text("Team offsite")')
+    const timed=page.locator('.event-block[data-google]:has-text("Project huddle")')
+    await timed.waitFor()
+    assert.equal(await timed.locator('.resize-event,.event-tools').count(),0)
+    await timed.locator('button').click()
+    await page.waitForSelector('dialog:has-text("Read-only")')
+    assert.equal(await page.locator('dialog a').getAttribute('href'),meeting.link)
+    await page.keyboard.press('Escape')
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  }
+  for(const name of ['Week','Month']){
+    await a.getByRole('button',{name,exact:true}).click()
+    await a.waitForSelector((name==='Week'?'.week':'.month-table')+' [data-google]:has-text("Project huddle")')
+  }
+  calendarEvents=[{...meeting,title:'Updated huddle'}]
+  await a.getByLabel('Refresh Google Calendar').click()
+  await a.waitForSelector('[data-google]:has-text("Updated huddle")')
+  assert.equal(await a.locator('[data-google]').count(),1)
+  calendarEvents=[]
+  await a.getByLabel('Refresh Google Calendar').click()
+  await a.waitForSelector('[data-google]',{state:'detached'})
+  await a.getByRole('button',{name:'Google Calendar',exact:true}).click()
+  await a.getByRole('button',{name:'Disconnect',exact:true}).click()
+  await a.waitForSelector('button:has-text("Connect Google Calendar")')
+  assert.equal(calendarLinked,false)
+  assert(!JSON.stringify((await workspace('owner@example.invalid',-1)).data).includes('huddle'))
+  console.log('Read-only Google events, all-day, day/week/month, mobile, refresh, removal and disconnect passed')
   await a.click('nav a[href="#journals"]')
   await a.click('.journal-new')
   await a.fill('.notebook textarea','Private test entry')

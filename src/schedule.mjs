@@ -2,6 +2,7 @@ import {minutes} from './rescue.mjs'
 
 export const colors={Blue:'#60afe1',Mint:'#71c99a',Coral:'#e59087',Violet:'#b695e6',Gold:'#ebbf60',Orange:'#f58c5b',Teal:'#54c6c9'}
 export function eventColor(task){
+  if(task.google)return task.googleColor
   return colors[task.color] || (task.meeting?colors.Violet:task.name?colors.Gold:colors.Blue)
 }
 export function labelTime(n){

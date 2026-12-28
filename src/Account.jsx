@@ -16,7 +16,7 @@ function browserData(){
   catch{return null}
 }
 
-async function call(action,values={}){
+export async function call(action,values={}){
   const response=await fetch('/api/cloud',{method:'POST',credentials:'same-origin',cache:'no-store',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...values}),signal:AbortSignal.timeout(25000)})
   if(!response.ok)throw Object.assign(Error('Cloud unavailable'),{status:response.status})

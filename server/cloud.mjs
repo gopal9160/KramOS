@@ -4,15 +4,18 @@ import {lifetime,randomToken,verifyGoogle} from './google.mjs'
 
 const googleCookie='__Host-kramos-google'
 const challengeCookie='__Host-kramos-nonce'
+const calendarCookie='__Host-kramos-calendar'
 
-export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,google,googleClientId,verify=verifyGoogle}){
+export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,google,googleClientId,calendar,verify=verifyGoogle}){
   return async function handle(request){
     const headers=new Headers({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
     const respond=(data,status=200)=>Response.json(data,{status,headers})
-    if(request.method!=='POST')return respond({},405)
-    if(request.headers.get('origin')!==origin||request.headers.get('content-type')!=='application/json')return respond({},403)
+    const params=new URL(request.url).searchParams
+    const callback=request.method==='GET'&&calendar&&params.has('state')
+    if(!callback&&request.method!=='POST')return respond({},405)
+    if(!callback&&(request.headers.get('origin')!==origin||request.headers.get('content-type')!=='application/json'))return respond({},403)
     if(!authUrl||!workspace)return respond({},503)
-    const raw=await request.text()
+    const raw=callback?'{"action":"calendar-return"}':await request.text()
     if(Buffer.byteLength(raw)>maxSyncBytes)return respond({},413)
     let input
     try{input=JSON.parse(raw)}catch{return respond({},400)}
@@ -22,6 +25,13 @@ export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,go
     const setCookie=(name,value='',age=0)=>headers.append('Set-Cookie',name+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+age)
     const sessionCookie=cookies.find(c=>c.startsWith(tokenName+'='))
     const googleToken=cookie(googleCookie)
+    function back(status){
+      setCookie(calendarCookie)
+      headers.set('Referrer-Policy','no-referrer')
+      headers.set('Location',origin+'/?calendar='+encodeURIComponent(status)+'#calendar')
+      return new Response(null,{status:303,headers})
+    }
+    const denied=()=>callback?back('invalid'):respond({},401)
     async function upstream(path,body){
       const req=new Request(origin+'/api/cloud'+(path==='get-session'?'?disableCookieCache=true':''),{
         method:body?'POST':'GET',headers:{origin,'content-type':'application/json',cookie:sessionCookie||''},
@@ -82,19 +92,20 @@ export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,go
         setCookie(tokenName)
         return respond({ok:true})
       }
-      if(!['open','sync'].includes(action))return respond({},400)
+      if(!callback&&!['open','sync','calendar-start','calendar-read','calendar-disconnect'].includes(action))return respond({},400)
       let user
       if(googleToken&&google){
         user=await google.session(googleToken)
-        if(!user)return respond({},401)
+        if(!user)return denied()
       }else{
-        if(!sessionCookie)return respond({},401)
+        if(!sessionCookie)return denied()
         const session=await upstream('get-session')
-        if(!session.ok)return respond({},session.status===401?401:503)
+        if(!session.ok)return session.status===401?denied():callback?back('unavailable'):respond({},503)
         user=(await session.json())?.user
-        if(!user?.id||!user.emailVerified)return respond({},401)
+        if(!user?.id||!user.emailVerified)return denied()
         if(google&&googleClientId)user.id=await google.emailOwner(user)
       }
+      if(callback)return back(await calendar.finish(user,cookie(calendarCookie),params))
       if(action==='open'){
         const state=await workspace(user.id,-1)
         return respond({...state,user:{id:user.id,email:user.email}})
@@ -102,11 +113,21 @@ export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,go
       // The supplied ID can only reject an account switch in another tab.
       // All SQL is scoped to the identity returned by the auth service.
       if(account!==user.id)return respond({},401)
+      if(action.startsWith('calendar-')){
+        if(!calendar)return respond({status:'unconfigured'})
+        if(action==='calendar-start'){
+          const {url,cookie}=await calendar.start(user)
+          setCookie(calendarCookie,cookie,600)
+          return respond({url})
+        }
+        if(action==='calendar-disconnect')return respond(await calendar.disconnect(user))
+        return respond(await calendar.read(user,input.from,input.to))
+      }
       if(!Number.isSafeInteger(revision)||revision<0)return respond({},400)
       if(data!=null){
         try{validateWorkspace(data)}catch{return respond({},422)}
       }
       return respond(await workspace(user.id,revision,data))
-    }catch{return respond({},503)}
+    }catch{return callback?back('unavailable'):respond({},503)}
   }
 }

@@ -1,0 +1,153 @@
+import React,{useEffect,useState} from 'react'
+import {CalendarDays,CalendarCheck,RefreshCw,X,ArrowUpRight} from 'lucide-react'
+import {useAccount} from './accountState'
+import {call} from './Account'
+import {Button,Modal} from './ui'
+import {googleRows} from './googleEvents.mjs'
+import {labelTime} from './schedule.mjs'
+import {minutes} from './rescue.mjs'
+
+const messages={
+  invalid:'The connection expired. Start again from this device.',
+  cancelled:'Calendar access was cancelled.',
+  permissions:'Allow both calendar list and event access to see your schedule.',
+  mismatch:'Choose the same Google account you use for KramOS.',
+  reconnect:'Google access expired. Reconnect to see your schedule.',
+  disabled:'The Google Calendar service is not enabled yet.',
+  unconfigured:'Calendar sync is not set up on this site.',
+  unavailable:'Couldn’t refresh Google Calendar.',
+  signin:'Sign in again to refresh Google Calendar.',
+  pending:'Wait until your changes are synced before leaving KramOS.'
+}
+
+// Only the current signed-in user and range can supply events to this view.
+// These rows are never part of a workspace, task mutation or local backup.
+export function useGoogleCalendar(from,to){
+  const {user}=useAccount()
+  const account=user?.id
+  const [result,set]=useState(null)
+  const [version,change]=useState(0)
+  const [loading,busy]=useState(false)
+  const [disconnecting,removing]=useState(false)
+  const current=result?.account===account&&result?.from===from&&result?.to===to?result:null
+  const status=account?current?.status||'loading':'guest'
+  useEffect(()=>{
+    if(!account||disconnecting)return
+    let stopped=false,pending=false,last=0
+    async function read(){
+      if(stopped||pending)return
+      pending=true
+      busy(true)
+      try{
+        const data=await call('calendar-read',{account,from,to})
+        if(stopped)return
+        const rows=data.status==='connected'?googleRows(data.events,from,to):[]
+        set({account,from,to,status:data.status,rows,calendars:data.calendars,at:new Date()})
+      }catch(e){
+        if(!stopped)set({account,from,to,status:e.status===401?'signin':'unavailable'})
+      }finally{
+        last=Date.now()
+        pending=false
+        if(!stopped)busy(false)
+      }
+    }
+    const resume=()=>{if(!document.hidden&&Date.now()-last>1500)read()}
+    read()
+    const interval=setInterval(resume,60000)
+    document.addEventListener('visibilitychange',resume)
+    window.addEventListener('focus',resume)
+    window.addEventListener('online',resume)
+    return ()=>{
+      stopped=true
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange',resume)
+      window.removeEventListener('focus',resume)
+      window.removeEventListener('online',resume)
+    }
+  },[account,from,to,version,disconnecting])
+  async function disconnect(){
+    removing(true)
+    try{
+      const data=await call('calendar-disconnect',{account})
+      if(data.status!=='disconnected')throw Error()
+      set({account,from,to,status:data.status})
+      return data.revokeFailed?'Removed from KramOS. Revoke access in your Google Account too.':''
+    }finally{removing(false)}
+  }
+  return {status,rows:current?.rows||[],calendars:current?.calendars,at:current?.at,
+    error:messages[status],loading:!!account&&(loading||status==='loading'),
+    refresh:()=>change(n=>n+1),disconnecting,disconnect}
+}
+
+export function CalendarConnection({calendar,edit}){
+  const {user,sync}=useAccount()
+  const [open,show]=useState(false)
+  const [starting,start]=useState(false)
+  const [notice,inform]=useState(()=>messages[new URLSearchParams(location.search).get('calendar')]||'')
+  const {status,loading,refresh,error,at,calendars,disconnect,disconnecting}=calendar
+  const connected=status==='connected'
+  const reconnect=status==='reconnect'
+  useEffect(()=>{
+    const url=new URL(location.href)
+    if(url.searchParams.has('calendar')){
+      url.searchParams.delete('calendar')
+      history.replaceState(history.state,'',url)
+    }
+  },[])
+  async function connect(){
+    if(!user||status==='signin')return edit('Account')
+    if(sync?.dirty)return inform(messages.pending)
+    start(true)
+    inform('')
+    try{
+      const data=await call('calendar-start',{account:user.id})
+      if(!data.url||new URL(data.url).origin!=='https://accounts.google.com')throw Error()
+      if(sync?.dirty){start(false);inform(messages.pending);return}
+      location.assign(data.url)
+    }catch{start(false);inform('Couldn’t open Google. Please try again.')}
+  }
+  async function remove(){
+    try{inform(await disconnect())}
+    catch{inform('Couldn’t disconnect. Please try again.')}
+    show(false)
+  }
+  const manage=connected||reconnect||status==='unavailable'||status==='disabled'
+  return <>
+    <div className="calendar-source">
+      <Button className={connected?'linked':''} disabled={starting||status==='loading'||disconnecting}
+        onClick={manage?()=>show(true):connect}>
+        {connected?<CalendarCheck/>:<CalendarDays/>}
+        {starting?'Opening Google…':manage||loading?'Google Calendar':'Connect Google Calendar'}
+      </Button>
+      {manage&&<Button aria-label="Refresh Google Calendar" title="Refresh Google Calendar"
+        disabled={loading||disconnecting} onClick={()=>{inform('');refresh()}}><RefreshCw/></Button>}
+    </div>
+    {(notice||error)&&<div className="calendar-message" role="status">{notice||error}
+      {reconnect&&<Button disabled={starting} onClick={connect}>Reconnect</Button>}
+      {notice&&<Button aria-label="Dismiss calendar message" onClick={()=>inform('')}><X/></Button>}
+    </div>}
+    {open&&<Modal className="google-details" aria-label="Google Calendar connection" close={()=>show(false)}>
+      <Button className="close" aria-label="Close" onClick={()=>show(false)}><X/></Button>
+      <h3>Google Calendar</h3>
+      {connected?<><p>{calendars} visible calendar{calendars===1?'':'s'} · Updated {at.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</p>
+        <p>Events refresh every minute while this page is visible. Edit them in Google Calendar. Rescue My Day keeps busy time free.</p></>:<p>{error}</p>}
+      <p>Disconnecting removes Google events from KramOS on all devices. Your tasks and Google calendars stay intact.</p>
+      <div className="actions">
+        <Button className="danger" disabled={disconnecting} onClick={remove}>{disconnecting?'Disconnecting…':'Disconnect'}</Button>
+        <Button onClick={()=>show(false)}>Close</Button>
+      </div>
+    </Modal>}
+  </>
+}
+
+export function GoogleEvent({event,close}){
+  const start=event.time?minutes(event.time):0
+  const date=new Date(event.date+'T12:00:00').toLocaleDateString(undefined,{dateStyle:'full'})
+  return <Modal className="google-details" aria-label="Google Calendar event" close={close}>
+    <Button className="close" aria-label="Close" onClick={close}><X/></Button>
+    <h3>{event.title}</h3>
+    <p>{date}<br/>{event.time?labelTime(start)+' – '+labelTime(start+event.duration):'All day'} · {event.busy?'Busy':'Free'}{event.recurring?' · Repeats':''}</p>
+    <p>{event.calendar} · Read-only</p>
+    {event.link&&<a href={event.link} target="_blank" rel="noreferrer">Open in Google Calendar <ArrowUpRight/></a>}
+  </Modal>
+}

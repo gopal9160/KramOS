@@ -7,6 +7,8 @@ import {clock} from './rescue.mjs'
 import {eventColor,labelTime,segments,layout} from './schedule.mjs'
 import './schedule.css'
 import {expand,plusDays} from './repeat.mjs'
+import {CalendarConnection,GoogleEvent,useGoogleCalendar} from './GoogleCalendar'
+import {googleInk} from './googleEvents.mjs'
 
 const hours=Array.from({length:24},(_,i)=>i)
 const local=date=>new Date(date+'T12:00:00')
@@ -32,8 +34,12 @@ export default function Schedule({records,projects,edit,now,toggle,reschedule,re
   const first=month?new Date(cursor.getFullYear(),cursor.getMonth(),1):cursor
   const start=month||week?shift(first,-first.getDay()):cursor
   const count=month?7*Math.ceil((first.getDay()+new Date(first.getFullYear(),first.getMonth()+1,0).getDate())/7):week?7:1
-  const tasks=expand(records,plusDays(iso(start),-1),iso(shift(start,count-1)))
-  const rows=project?projects:filter==='Meetings'?tasks.filter(t=>t.meeting):tasks
+  const from=iso(start),to=iso(shift(start,count-1))
+  const google=useGoogleCalendar(from,to)
+  const [selected,inspect]=useState(null)
+  const event=google.rows.find(t=>t.id===selected)
+  const tasks=expand(records,plusDays(from,-1),to)
+  const rows=project?projects:filter==='Meetings'?tasks.filter(t=>t.meeting):[...tasks,...google.rows]
   const missing=rows.filter(t=>!t.date)
   const days=Array.from({length:count},(_,i)=>{
     const day=shift(start,i),date=iso(day)
@@ -57,7 +63,7 @@ export default function Schedule({records,projects,edit,now,toggle,reschedule,re
   useLayoutEffect(()=>{
     position(goToday.current)
     goToday.current=false
-  },[key,filter,cursorDate])
+  },[key,filter,cursorDate,google.rows.length>0])
   function jumpToToday(){
     goToday.current=cursorDate!==iso(now)
     move(null)
@@ -67,13 +73,16 @@ export default function Schedule({records,projects,edit,now,toggle,reschedule,re
   function step(n){
     move(month?new Date(first.getFullYear(),first.getMonth()+n,1):shift(cursor,n*count))
   }
-  function open(t){edit(project?'Project':'Task',t)}
+  function open(t){
+    if(t.google)return inspect(t.id)
+    edit(project?'Project':'Task',t)
+  }
   function create(date,time='',duration=30){
     open(project?{date}:{date,time,duration,meeting:filter==='Meetings'})
   }
   function focusDay(day){move(day);setView('Day')}
   function begin(e,task,kind,offset=0){
-    if(e.button!==0||!e.isPrimary||project||e.target.closest('.event-tools'))return
+    if(task?.google||e.button!==0||!e.isPrimary||project||e.target.closest('.event-tools'))return
     const col=e.currentTarget.closest('[data-slot]')
     const anchor=col?minuteAt(col,e.clientY):0
     drag.current={task,kind,x:e.clientX,y:e.clientY,anchor,offset,date:col?.dataset.slot,id:e.pointerId}
@@ -115,17 +124,17 @@ export default function Schedule({records,projects,edit,now,toggle,reschedule,re
     else create(d.next.date,d.next.time,d.next.duration)
   }
   function tools(t){
-    if(project)return null
+    if(project||t.google)return null
     return <div className="event-tools">
       <button aria-label={(t.done?'Reopen ':'Complete ')+t.title} onClick={()=>toggle(t)}><Check/></button>
       <button aria-label={'Delete '+t.title} onClick={()=>requestDelete(t)}><Trash2/></button>
     </div>
   }
   function entry(t,segment){
-    const text=(segment?labelTime(segment.start)+' ':'')+(t.seriesId?'↻ ':'')+(t.title||t.name)
+    const text=(segment?labelTime(segment.start)+' ':'')+(t.seriesId||t.recurring?'↻ ':'')+(t.title||t.name)
     return <article key={t.id} className={'agenda-entry '+(segment?'timed':'filled')+(t.done?' checked':'')}
-      style={{'--event':eventColor(t)}}>
-      <button title={text} onClick={()=>open(t)} onPointerDown={month&&t.date?e=>begin(e,t,'move'):undefined}>{text}</button>
+      data-google={t.google} style={{'--event':eventColor(t),color:t.google&&!segment?googleInk(t.googleColor):undefined}}>
+      <button title={t.google?text+' · Google Calendar':text} onClick={()=>open(t)} onPointerDown={month&&t.date?e=>begin(e,t,'move'):undefined}>{text}</button>
       {tools(t)}
     </article>
   }
@@ -151,9 +160,11 @@ export default function Schedule({records,projects,edit,now,toggle,reschedule,re
         {['All tasks','Meetings','Projects'].map(v=><option key={v}>{v}</option>)}
       </select>
       <Button aria-pressed={undated} onClick={()=>show(!undated)}>No date ({missing.length})</Button>
-      <Button onClick={rescue}><Zap/>Rescue My Day</Button>
+      <Button className="schedule-rescue" onClick={rescue}><Zap/>Rescue My Day</Button>
       {undo&&<Button onClick={undo}>Undo plan</Button>}
+      <CalendarConnection calendar={google} edit={edit}/>
     </div>
+    {event&&<GoogleEvent event={event} close={()=>inspect(null)}/>}
     {undated&&<div className="unscheduled">{missing.length?missing.map(t=>entry(t)):'Everything is scheduled'}</div>}
     <motion.div key={key} ref={scroll} className={'agenda-scroll '+(month?'monthly':'hourly')}
       initial={reduce?false:{opacity:0,y:6}} animate={{opacity:1,y:0}} transition={spring}
@@ -184,14 +195,14 @@ export default function Schedule({records,projects,edit,now,toggle,reschedule,re
             onClick={e=>{if(e.target===e.currentTarget)create(d.date,clock(minuteAt(e.currentTarget,e.clientY)))}}>
             {layout(d.events).map(({task:t,start,end,offset,lane,columns})=>{
               const text=labelTime(start)+' – '+labelTime(end)
-              return <motion.article key={t.id} className={'event-block '+(t.done?'checked':'')}
+              return <motion.article key={t.id} data-google={t.google} className={'event-block '+(t.done?'checked':'')}
                 initial={false} animate={{top:percent(start),height:percent(end-start)}} transition={reduce?{duration:0}:spring}
-                style={{'--event':eventColor(t),left:lane/columns*100+'%',width:'calc('+100/columns+'% - 3px)'}}>
-                <button title={t.title+' · '+text} onClick={()=>open(t)} onPointerDown={e=>begin(e,t,'move',offset)}>
-                  <strong>{t.seriesId&&'↻ '}{t.title}</strong><span style={{flexBasis:end-start>=35?'100%':'auto'}}>{end-start<35?' · ':''}{week&&columns>1?labelTime(start):text}</span>
+                style={{'--event':eventColor(t),color:t.google?googleInk(t.googleColor):undefined,left:lane/columns*100+'%',width:'calc('+100/columns+'% - 3px)'}}>
+                <button title={t.title+' · '+text+(t.google?' · Google Calendar':'')} onClick={()=>open(t)} onPointerDown={e=>begin(e,t,'move',offset)}>
+                  <strong>{(t.seriesId||t.recurring)&&'↻ '}{t.title}</strong><span style={{flexBasis:end-start>=35?'100%':'auto'}}>{end-start<35?' · ':''}{week&&columns>1?labelTime(start):text}{t.google&&!week&&end-start>=45?' · Google Calendar':''}</span>
                 </button>
                 {tools(t)}
-                <div className="resize-event" title="Drag to adjust duration" onPointerDown={e=>begin(e,t,'resize',offset)}/>
+                {!t.google&&<div className="resize-event" title="Drag to adjust duration" onPointerDown={e=>begin(e,t,'resize',offset)}/>}
               </motion.article>
             })}
             {preview&&segments([preview],d.date,iso(shift(d.day,-1))).map(s=>

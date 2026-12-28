@@ -91,3 +91,5 @@
   .day-line .round:hover{transform:scale(1.08);border-color:var(--mint)}
   .week-chart>div>div{transition:height .22s ease-out}
 }
+.google-today span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.google-today:hover span{color:var(--mint)}

@@ -5,6 +5,8 @@ import {iso, shift, Priority} from './Calendar'
 import {mergePlan,planningTasks,clock,minutes,planDay} from './rescue.mjs'
 import './rescue.css'
 import {currentTasks} from './data'
+import {useGoogleCalendar} from './GoogleCalendar'
+import {reservations} from './googleEvents.mjs'
 
 function duration(n){
   return [n>=60 && Math.floor(n/60)+'h', (n%60 || !n) && n%60+'m'].filter(Boolean).join(' ')
@@ -12,6 +14,9 @@ function duration(n){
 
 export default function Rescue({now,records,close,apply}){
   const today=iso(now)
+  const google=useGoogleCalendar(today,today)
+  const [skipCalendar,skip]=useState(false)
+  const waiting=!skipCalendar&&(google.status==='loading'||(google.error&&google.status!=='unconfigured'))
   const tasks=planningTasks(records,today)
   const current=now.getHours()*60+now.getMinutes()
   const soon=Math.min(1438,Math.ceil(current/5)*5)
@@ -42,6 +47,7 @@ export default function Rescue({now,records,close,apply}){
       ? 'Keep the entire break inside your planning window.' : ''
   const firstId=tasks.find(t=>String(t.id)===first)?.id
   const plan=planDay(tasks,{today,firstId,start:minutes(start),end:minutes(end),includeInbox:inbox,
+    reservations:reservations(google.rows),
     pause:pause?{start:minutes(from),end:minutes(until),title:'Break'}:null})
   const used=plan.workload-plan.remaining.reduce((sum,r)=>sum+r.duration,0)
   const delayed=plan.remaining.filter(r=>!r.urgent)
@@ -90,7 +96,10 @@ export default function Rescue({now,records,close,apply}){
         {plan.work.map(t=><option key={t.id} value={t.id}>{t.title} · {duration(t.duration||30)}</option>)}
       </select>
     </label>}
-    {invalid||error||plan.warnings.length ?
+    {waiting?<p role="status">{google.loading?'Checking Google Calendar…':<>
+      {google.error} <Button onClick={google.refresh}>Retry</Button>
+      <Button onClick={()=>skip(true)}>Plan without Google Calendar</Button>
+    </>}</p>:invalid||error||plan.warnings.length ?
       <p className="warn" role="alert">{invalid||error||plan.warnings.join(' ')}</p>:
       <>
         <div className="budget" aria-live="polite">

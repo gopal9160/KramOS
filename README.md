@@ -56,6 +56,14 @@ The API uses an HttpOnly session cookie and checks the active session on each sy
 
 Google sign-in accepts verified Gmail and Google Workspace accounts. For a Google account backed by an external email provider, use an email code. Google sessions last up to 30 days and can be revoked with **Sign out**. Sign in once with each method using the same email to confirm that both show the same workspace.
 
+### Google Calendar
+
+Sign in, open **Calendar → Connect Google Calendar**, choose the same account and allow both read-only permissions. Selected calendars appear in Day, Week, Month, Today and the workspace calendar. Open an event to see its source and edit it in Google. The visible range refreshes every minute while active, on return and with the refresh button. Rescue My Day reserves events marked busy. **Calendar → Google Calendar → Disconnect** removes the connection across devices.
+
+1. Enable Google Calendar API in the Google Cloud project. In Testing, add the approved test accounts. Google may require [reconnection after seven days](https://developers.google.com/identity/protocols/oauth2#expiration).
+2. Create a separate web OAuth client. Register the exact production redirect URI `https://kramos.vercel.app/api/cloud` (or your own KRAMOS_ORIGIN plus `/api/cloud`). Request `calendar.calendarlist.readonly`, `calendar.events.readonly`, OpenID and email.
+3. Configure server-only `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET` and `KRAMOS_CALENDAR_KEY` (32 random bytes encoded as base64) in the production environment and redeploy. Keep that key stable. The server encrypts tokens in `kramos.calendar_links` and fetches events on demand. It never copies events to the task database or backups.
+
 ## Code map
 
 - `src/main.jsx` starts storage migration and loads `src/Workspace.jsx`, which owns routes and updates shared records.

@@ -5,6 +5,7 @@ import {iso,shift,Priority} from './Calendar'
 import {useSaved,read} from './data'
 import {nextAction} from './today.mjs'
 import {minutes} from './rescue.mjs'
+import {useGoogleCalendar} from './GoogleCalendar'
 import {blockers} from './mission.mjs'
 import {Meter} from './Panel'
 import './today.css'
@@ -52,6 +53,9 @@ function Round({done,onClick,title}){
 export function Today({now,tasks,daily,check,toggle,edit,focus,startJournal,rescue,undo,capture,prioritize}){
   const today=iso(now)
   const minute=now.getHours()*60+now.getMinutes()
+  const google=useGoogleCalendar(today,today)
+  const agenda=google.rows.filter(t=>!t.time||minutes(t.time)+t.duration>minute)
+    .sort((a,b)=>a.time.localeCompare(b.time))
   const yesterday=iso(shift(now,-1))
   const {task,reason,upcoming}=nextAction(tasks,today,minute)
   function rowStatus(t){
@@ -97,7 +101,11 @@ export function Today({now,tasks,daily,check,toggle,edit,focus,startJournal,resc
         <div className="day-line plan-row"><Button onClick={rescue}><Zap/>Rescue My Day</Button>{undo&&<Button onClick={undo}>Undo plan</Button>}
           {!!rows.length&&<small>{completed} of {rows.length} done</small>}
         </div>
-        {!rows.length&&<p className="empty-list">Tasks due today and unfinished work appear here.</p>}
+        {agenda.slice(0,3).map(t=><a className="day-line google-today" key={t.id} href="#calendar" title={t.title+' · Google Calendar'}>
+          <CalendarDays color={t.googleColor}/><span>{t.title}</span><small>{t.time||'All day'}</small>
+        </a>)}
+        {agenda.length>3&&<a className="day-link" href="#calendar">{agenda.length-3} more on Google Calendar <ArrowUpRight/></a>}
+        {!rows.length&&!agenda.length&&<p className="empty-list">Tasks due today and unfinished work appear here.</p>}
         {rows.slice(0,showAll?rows.length:6).map(t=><div key={t.id} className="day-line">
           <Round title={t.title} done={t.done} onClick={()=>toggle(t)}/>
           <Button onClick={()=>edit('Task',t)} className={t.done?'finished':''}>{t.title}</Button>

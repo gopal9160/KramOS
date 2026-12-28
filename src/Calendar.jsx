@@ -3,6 +3,7 @@ import React, {useState} from 'react'
 import {CalendarDays, CalendarRange, ListChecks, Folder, Video, ChevronLeft, ChevronRight, Check, Trash2} from 'lucide-react'
 import Panel from './Panel'
 import {expand} from './repeat.mjs'
+import {GoogleEvent,useGoogleCalendar} from './GoogleCalendar'
 
 export function iso(date) {
   return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-')
@@ -30,7 +31,10 @@ export default function Calendar({records, projects, edit, toggle, now, requestD
   const start = shift(first,-first.getDay())
   const count = week ? 7 : 7*Math.ceil((first.getDay()+new Date(year,month+1,0).getDate())/7)
   const step = n => move(week ? shift(cursor,n*7) : new Date(year,month+n,1))
-  const tasks=expand(records,iso(start),iso(shift(start,count-1)))
+  const google=useGoogleCalendar(iso(start),iso(shift(start,count-1)))
+  const [selected,inspect]=useState(null)
+  const event=google.rows.find(t=>t.id===selected)
+  const tasks=[...expand(records,iso(start),iso(shift(start,count-1))),...google.rows]
   const rows = view==='Projects' ? projects : view==='Meetings' ? tasks.filter(t=>t.meeting) : tasks
   const missing = rows.filter(t=>!t.date)
   const open = item=>edit(view==='Projects'?'Project':'Task',item)
@@ -42,6 +46,7 @@ export default function Calendar({records, projects, edit, toggle, now, requestD
   return <Panel title="Calendar" icon={CalendarDays} tabs={[[ 'Weekly Tasks',CalendarRange],['All tasks',ListChecks],['Projects',Folder],['Meetings',Video]]}
     tab={view} change={setView} add={()=>create(iso(cursor))}
     action={<Button aria-pressed={undated} onClick={()=>show(!undated)}>No date ({missing.length})</Button>}>
+    {event&&<GoogleEvent event={event} close={()=>inspect(null)}/>}
     {undated && <div>{missing.length?missing.map(item=><div className="calendar-actions" key={item.id}>
       <Button onClick={()=>open(item)}>{item.title||item.name}</Button>
       {view!=='Projects'&&deleteButton(item)}
@@ -60,7 +65,11 @@ export default function Calendar({records, projects, edit, toggle, now, requestD
           <Button className={date===iso(now)?'current':day.getMonth()!==month?'outside':''} aria-label={'Add on '+date} onClick={()=>create(date)}>
             {day.getDate()===1?day.toLocaleString('en-US',{month:'short'})+' ':''}{day.getDate()}
           </Button>
-          {rows.filter(t=>t.date===date).sort((a,b)=>(a.time||'z').localeCompare(b.time||'z')).map(t=><article key={t.id??t.name}>
+          {rows.filter(t=>t.date===date).sort((a,b)=>(a.time||'z').localeCompare(b.time||'z')).map(t=>t.google?
+          <article key={t.id} data-google="true">
+            <Button onClick={()=>inspect(t.id)} title={t.title+' · Google Calendar'}><CalendarDays color={t.googleColor}/><span>{t.title}</span></Button>
+            <time>{t.time||'All day'} · Google Calendar</time>
+          </article>:<article key={t.id??t.name}>
             <Button onClick={()=>open(t)} title={t.title||t.name}>{t.name?<Folder/>:<Check/>}<span>{t.title||t.name}</span></Button>
             {!t.name && <>
               {t.time&&<time>{t.time} · {t.duration||30}m</time>}
