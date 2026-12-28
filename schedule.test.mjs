@@ -23,6 +23,17 @@ try{
   await page.goto(server.resolvedUrls.local[0]+'#calendar')
   await page.waitForSelector('.slots')
   assert.equal(await page.innerText('.view-picker [aria-pressed=true]'),'Day')
+  await page.locator('.agenda-scroll').evaluate(el=>el.scrollTop=0)
+  await page.click('.today-btn')
+  assert(await page.locator('.agenda-scroll').evaluate(el=>el.scrollTop>400))
+  await page.evaluate(()=>localStorage.setItem('kram.tasks',JSON.stringify(
+    Array.from({length:24},(_,i)=>({id:i,title:'All day '+i,date:'2026-12-18'})))))
+  await page.reload()
+  await page.waitForSelector('.date-strip .agenda-entry')
+  assert(await page.locator('.date-strip').evaluate(el=>el.clientHeight<el.closest('.agenda-scroll').clientHeight/2))
+  await page.getByRole('button',{name:'Delete All day 23'}).click()
+  await page.getByRole('button',{name:'Cancel'}).click()
+  await page.waitForSelector('dialog',{state:'hidden'})
   await page.evaluate(()=>localStorage.setItem('kram.tasks',JSON.stringify([
     {id:'a',title:'Plan release',date:'2026-12-18',time:'08:00',duration:90,color:'Mint'},
     {id:'b',title:'Design review',date:'2026-12-18',time:'09:00',duration:45,color:'Gold'},

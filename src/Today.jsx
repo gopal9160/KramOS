@@ -4,6 +4,7 @@ import {Sun,Target,Layers,CalendarDays,Repeat2,BookOpen,ChartNoAxesColumn,Headph
 import {iso,shift,Priority} from './Calendar'
 import {useSaved,read} from './data'
 import {nextAction} from './today.mjs'
+import {minutes} from './rescue.mjs'
 import {blockers} from './mission.mjs'
 import {Meter} from './Panel'
 import './today.css'
@@ -50,8 +51,18 @@ function Round({done,onClick,title}){
 
 export function Today({now,tasks,daily,check,toggle,edit,focus,startJournal,rescue,undo,capture,prioritize}){
   const today=iso(now)
-  const {task,reason,upcoming}=nextAction(tasks,today,now.getHours()*60+now.getMinutes())
-  const rows=tasks.filter(t=>t.date===today||(!t.done&&t.date&&t.date<today)||(!t.done&&!t.date))
+  const minute=now.getHours()*60+now.getMinutes()
+  const yesterday=iso(shift(now,-1))
+  const {task,reason,upcoming}=nextAction(tasks,today,minute)
+  function rowStatus(t){
+    if(t.done)return 'Done'
+    if(blockers(t,tasks).length)return 'Blocked'
+    if(!t.date)return 'Inbox'
+    if(t.date===yesterday&&t.time&&minutes(t.time)+(t.duration||30)>1440+minute)return 'In progress'
+    if(t.date<today)return 'Overdue'
+    return t.time||(t.duration||30)+' min'
+  }
+  const rows=tasks.filter(t=>t.date===today||(t.done?t.completedOn===today:!t.date||t.date<today))
     .sort((a,b)=>Number(a.done)-Number(b.done)||(a.time||'z').localeCompare(b.time||'z'))
   const [draft,type]=useState('')
   const add=()=>edit('Task',{date:today})
@@ -90,7 +101,7 @@ export function Today({now,tasks,daily,check,toggle,edit,focus,startJournal,resc
         {rows.slice(0,showAll?rows.length:6).map(t=><div key={t.id} className="day-line">
           <Round title={t.title} done={t.done} onClick={()=>toggle(t)}/>
           <Button onClick={()=>edit('Task',t)} className={t.done?'finished':''}>{t.title}</Button>
-          <small>{blockers(t,tasks).length?'Blocked':!t.date?'Inbox':t.date<today?'Overdue':t.time|| (t.duration||30)+' min'}</small>
+          <small>{rowStatus(t)}</small>
           <Priority task={t} change={prioritize}/>
         </div>)}
         {rows.length>6&&<Button className="day-link" onClick={()=>expand(!showAll)}>{showAll?'Show less':'Show '+(rows.length-6)+' more'}</Button>}

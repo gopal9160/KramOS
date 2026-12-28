@@ -21,7 +21,8 @@ function minuteAt(col,y){
 
 export default function Schedule({records,projects,edit,now,toggle,reschedule,requestDelete,rescue,undo}){
   const [view,setView]=useState('Day')
-  const [cursor,move]=useState(now)
+  const [chosenDate,move]=useState(null)
+  const cursor=chosenDate??now
   const [filter,select]=useState('All tasks')
   const [undated,show]=useState(false)
   const [preview,draw]=useState(null)
@@ -42,15 +43,26 @@ export default function Schedule({records,projects,edit,now,toggle,reschedule,re
   })
   const key=view+iso(start)
   const nowMinute=now.getHours()*60+now.getMinutes()
-  useLayoutEffect(()=>{
+  function position(atCurrentTime=false){
     const box=scroll.current
     const selected=box.querySelector('[data-slot="'+iso(cursor)+'"]')
-    if(selected)box.scrollLeft=selected.getBoundingClientRect().left-box.getBoundingClientRect().left-(box.clientWidth-selected.clientWidth)/2
+    if(selected)box.scrollLeft+=selected.getBoundingClientRect().left-box.getBoundingClientRect().left-(box.clientWidth-selected.clientWidth)/2
     if(month)return
     const earliest=Math.min(...days.flatMap(d=>d.events.map(e=>e.start)))
-    const minute=Number.isFinite(earliest)?earliest:days.some(d=>d.date===iso(now))?nowMinute:480
+    const minute=atCurrentTime?nowMinute:Number.isFinite(earliest)?earliest:days.some(d=>d.date===iso(now))?nowMinute:480
     box.scrollTop=Math.max(0,(minute-60)/60*64-12)
-  },[key,filter])
+  }
+  const goToday=useRef(false)
+  const cursorDate=iso(cursor)
+  useLayoutEffect(()=>{
+    position(goToday.current)
+    goToday.current=false
+  },[key,filter,cursorDate])
+  function jumpToToday(){
+    goToday.current=cursorDate!==iso(now)
+    move(null)
+    if(!goToday.current)position(true)
+  }
 
   function step(n){
     move(month?new Date(first.getFullYear(),first.getMonth()+n,1):shift(cursor,n*count))
@@ -113,7 +125,7 @@ export default function Schedule({records,projects,edit,now,toggle,reschedule,re
     const text=(segment?labelTime(segment.start)+' ':'')+(t.seriesId?'↻ ':'')+(t.title||t.name)
     return <article key={t.id} className={'agenda-entry '+(segment?'timed':'filled')+(t.done?' checked':'')}
       style={{'--event':eventColor(t)}}>
-      <button title={text} onClick={()=>open(t)} onPointerDown={month?e=>begin(e,t,'move'):undefined}>{text}</button>
+      <button title={text} onClick={()=>open(t)} onPointerDown={month&&t.date?e=>begin(e,t,'move'):undefined}>{text}</button>
       {tools(t)}
     </article>
   }
@@ -127,7 +139,7 @@ export default function Schedule({records,projects,edit,now,toggle,reschedule,re
   const zone=Intl.DateTimeFormat('en-IN',{timeZoneName:'short'}).formatToParts(now).find(p=>p.type==='timeZoneName')?.value
   return <div id="calendar" className="schedule">
     <div className="schedule-bar">
-      <Button className="today-btn" onClick={()=>move(new Date(now))}>Today</Button>
+      <Button className="today-btn" onClick={jumpToToday}>Today</Button>
       <Button aria-label="Previous" onClick={()=>step(-1)}><ChevronLeft/></Button>
       <Button aria-label="Next" onClick={()=>step(1)}><ChevronRight/></Button>
       <strong aria-live="polite">{title}</strong>

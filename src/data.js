@@ -57,13 +57,20 @@ export function migrate(){
 }
 
 export function useSaved(key,initial=[]) {
-  const [value,set]=useState(()=>JSON.parse(store().getItem('kram.'+key))??initial)
+  const load=()=>JSON.parse(store().getItem('kram.'+key))??initial
+  const [value,set]=useState(load)
+  const [loadedKey,setKey]=useState(key)
+  // Habit check-ins roll over at local midnight, even with the app left open.
+  if(key!==loadedKey){
+    setKey(key)
+    set(load())
+  }
   useEffect(()=>{
     function sync(){
       const raw=store().getItem('kram.'+key)
       set(previous=>JSON.stringify(previous)===raw?previous:JSON.parse(raw)??initial)
     }
-    const local=e=>{if(!cloud&&e.key==='kram.'+key)sync()}
+    const local=e=>{if(!cloud&&(e.key===null||e.key==='kram.'+key))sync()}
     window.addEventListener('kram-refresh',sync)
     window.addEventListener('storage',local)
     return ()=>{
@@ -79,4 +86,5 @@ export function forgetHabit(id){
     const ids=JSON.parse(store().getItem(key))
     if(ids.includes(id)) write(key.slice(5),ids.filter(value=>value!==id))
   }
+  publishRemote()
 }

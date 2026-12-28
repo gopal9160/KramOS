@@ -6,7 +6,7 @@ import {Hourglass, Gamepad2, Folder, CircleCheck, CircleUser, Layers, Zap, Arrow
   Square, SquareCheck, List, Flame, Sun, Moon, Sunrise, Check, Code, BookOpen, Laptop, Target,
   Coffee, ArrowRightCircle, History, CalendarCheck, Download, AlertCircle, X,
   Briefcase, Brain, Notebook, Pen, CalendarDays, Pencil, FolderOpen} from 'lucide-react'
-import {useSaved,forgetHabit,read,write,currentTasks} from './data'
+import {useSaved,forgetHabit,read,currentTasks} from './data'
 import {Trash2,Columns3} from 'lucide-react'
 import {Board,Checklist,Milestones} from './Mission.jsx'
 import QuickTask from './QuickTask'
@@ -22,7 +22,8 @@ import './workspace.css'
 import './quick.css'
 import {Today,Goals,Insights,Focus,useFocus,pages} from './Today.jsx'
 import './motion.css'
-import {expand,deleteScheduled,plusDays} from './repeat.mjs'
+import {deleteScheduled} from './repeat.mjs'
+import {taskList} from './today.mjs'
 import {parseTask} from './quick.mjs'
 import {WorkspaceSearch,Backups} from './Tools'
 import './tools.css'
@@ -46,26 +47,35 @@ function upsert(items,item){
 }
 
 function Workspace(){
-  const {prompt,user}=useAccount()
+  const {prompt,user,sync}=useAccount()
   const route=()=>Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):location.hash?'workspace':'today'
   const [page,navigate]=useState(route)
   const focus=useFocus()
   const [goals,setGoals]=useSaved('goals')
   useEffect(()=>{
-    const change=()=>{navigate(route());window.scrollTo(0,0)}
+    const change=()=>{
+      navigate(route())
+      if(['#notes','#overview'].includes(location.hash)){
+        requestAnimationFrame(()=>document.getElementById(location.hash.slice(1))?.scrollIntoView())
+      }else window.scrollTo(0,0)
+    }
+    if(['#notes','#overview'].includes(location.hash))change()
     window.addEventListener('hashchange',change)
     return ()=>window.removeEventListener('hashchange',change)
   },[])
   useEffect(()=>{document.title=pages[page][0]+' · KramOS'},[page])
   const [now,tick]=useState(()=>new Date())
   useEffect(()=>{
-    const clock=setInterval(()=>tick(new Date()),10000)
-    return ()=>clearInterval(clock)
+    const refresh=()=>tick(new Date())
+    const clock=setInterval(refresh,10000)
+    window.addEventListener('focus',refresh)
+    return ()=>{clearInterval(clock);window.removeEventListener('focus',refresh)}
   },[])
   const today=iso(now)
   const [projects,setProjects]=useSaved('projects')
   const [records,setTasks]=useSaved('tasks')
-  const tasks=React.useMemo(()=>expand(records,today,plusDays(today,1),true),[records,today])
+  const minute=now.getHours()*60+now.getMinutes()
+  const tasks=React.useMemo(()=>taskList(records,today,minute),[records,today,minute])
   const [habits,setHabits]=useSaved('routines')
   const [journals,setJournals]=useSaved('journals')
   const [drafts,setDrafts]=useSaved('journalDrafts')
@@ -79,19 +89,20 @@ function Workspace(){
   const [profile,setProfile]=useSaved('profile','My workspace')
   const [confirming,confirmDelete]=useState(false)
   const habitKey='habits.'+now.toDateString()
-  const done=read(habitKey)
-  const [,refresh]=useState(0)
-  function setDone(ids){
-    write(habitKey,ids)
-    refresh(n=>n+1)
-  }
+  const [done,setDone]=useSaved(habitKey)
   const [period,changePeriod]=useState('day')
   const [routine,changeRoutine]=useState('Do')
   const [status,changeStatus]=useState('active')
   const [view,changeView]=useState('Not Done Yet')
   const [project,select]=useState(null)
+  useEffect(()=>{
+    if(project!==null&&!projects.some(p=>p.id===project))select(null)
+  },[projects,project])
   const [editor,setEditor]=useState(()=>prompt?{kind:'Account',item:{}}:null)
   const [planning,plan]=useState(false)
+  useEffect(()=>{
+    if(!editor&&!planning&&!quiet&&sync?.deferred)sync.flush(true)
+  },[editor,planning,quiet,sync])
   const [lastPlan,remember]=useState(null)
   const [notice,notify]=useState(null)
   const dismiss=useCallback(()=>notify(null),[])
@@ -133,8 +144,8 @@ function Workspace(){
       select(null)
     }
     if(kind==='Task'){
-      const series=whole||!!item.repeat
-      commitTasks(deleteScheduled(records,item,series),item,series?'Series deleted':item.seriesId?'Occurrence deleted':'Task deleted')
+      const series=whole||!!item.repeat?.length
+      commitTasks(deleteScheduled(records,item,series),item,series?'Series deleted':item.seriesId!=null?'Occurrence deleted':'Task deleted')
     }
     if(kind==='Goal') setGoals(goals.filter(keep))
     if(kind==='Habit'){
@@ -330,7 +341,7 @@ function Workspace(){
           {page==='workspace'&&<Panel title="Journals" icon={Hourglass} tabs={periods.map(p=>[p,Triangle])} tab={period} change={changePeriod} add={journal}>
             {filter=><div className="gallery">{filter(journals.filter(j=>j.period===period)).map(j=>
               <Button className="journal" key={j.id} onClick={()=>edit('Journal',j)}>
-                <span className={'cover art'+j.cover}/><b><CalendarDays color={['#e4b450','#e2914d','#dc6358'][j.cover]}/>{j.title}<Pencil className="hint"/></b>
+                <span className={'cover art'+(j.cover??0)}/><b><CalendarDays color={['#e4b450','#e2914d','#dc6358'][j.cover??0]}/>{entryTitle(j)}<Pencil className="hint"/></b>
                 <Meter rows={j.date===today?daily:habitHistory(j.date,habits)}/><Meter rows={tasks.filter(t=>t.date===j.date)} color="#4281a7"/>
               </Button>)}<Add onClick={journal}/></div>}
           </Panel>}
@@ -393,16 +404,16 @@ function Workspace(){
         {confirming?<div className="confirm-delete">
           <p>{confirming==='discard'?'Discard unsaved changes? Any previously saved entry will remain.':'Delete “'+(kind==='Journal'?entryTitle(item):item.title??item.name)+'”?'}</p>
           {kind==='Project'&&<p>Linked tasks will be kept without a project.</p>}
-          {kind==='Task'&&(item.seriesId||item.repeat)&&<p>Deleting the series removes all dates, including completed and edited occurrences.</p>}
-          {kind==='Task'&&!item.seriesId&&!item.repeat&&<p>This removes the task from your calendar, list and board, including its subtasks and dependency links.</p>}
+          {kind==='Task'&&(item.seriesId!=null||!!item.repeat?.length)&&<p>Deleting the series removes all dates, including completed and edited occurrences.</p>}
+          {kind==='Task'&&item.seriesId==null&&!item.repeat?.length&&<p>This removes the task from your calendar, list and board, including its subtasks and dependency links.</p>}
           {kind==='Habit'&&<p>This also removes its check-in history.</p>}
           <div className="editor-actions"><Button onClick={()=>editor.direct?closeEditor():confirmDelete(false)}>Cancel</Button>
-          {item.seriesId&&<Button className="danger" onClick={()=>remove(true)}>Delete series</Button>}
-          <Button className="danger" onClick={()=>remove()}>{confirming==='discard'?'Confirm discard':item.seriesId?'This one only':item.repeat?'Delete series':'Confirm delete'}</Button></div>
+          {item.seriesId!=null&&<Button className="danger" onClick={()=>remove(true)}>Delete series</Button>}
+          <Button className="danger" onClick={()=>remove()}>{confirming==='discard'?'Confirm discard':item.seriesId!=null?'This one only':item.repeat?.length?'Delete series':'Confirm delete'}</Button></div>
         </div>:null}
         {editor.direct?null:kind==='Account'?<AccountPanel close={closeEditor}/>:kind==='Search'||kind==='Menu'?<WorkspaceSearch {...{pages,edit,today}} close={closeEditor} menu={kind==='Menu'}
           collections={{Task:tasks,Project:projects,Goal:goals,Habit:habits,Note:notes,Journal:[...drafts,...journals.filter(j=>!matches(drafts,j))]}}/>
-        :kind==='Journal'?<JournalEditor {...{item,tasks}} hidden={!!confirming}
+        :kind==='Journal'?<JournalEditor {...{item,tasks,today}} hidden={!!confirming}
           original={matches(journals,item)} draft={matches(drafts,item)}
           saveDraft={next=>setDrafts(upsert(drafts,next))}
           discard={()=>confirmDelete('discard')} remove={()=>confirmDelete(true)}

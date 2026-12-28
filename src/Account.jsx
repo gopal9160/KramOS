@@ -4,12 +4,17 @@ import {Cloud,CloudOff,LogIn,LogOut,Mail,RefreshCw} from 'lucide-react'
 import {Button} from './ui'
 import {bindWorkspace,publishRemote} from './data'
 import {WorkspaceSync} from './sync.mjs'
-import {hasWork,mergeWork,MemoryStore,snapshot,validateWorkspace} from './cloudData.mjs'
+import {equal,fitsSync,hasWork,mergeWork,MemoryStore,snapshot,validateWorkspace} from './cloudData.mjs'
 import {backup} from './backup.mjs'
 import {download} from './Tools'
 import './account.css'
 
 const sessionHint='kramos.account'
+
+function browserData(){
+  try{return validateWorkspace(snapshot(localStorage))}
+  catch{return null}
+}
 
 async function call(action,values={}){
   const response=await fetch('/api/cloud',{method:'POST',credentials:'same-origin',cache:'no-store',
@@ -39,7 +44,7 @@ export function AccountProvider({children}){
         const {user,...initial}=await call('open')
         if(stopped)return
         sync=new WorkspaceSync({initial,
-          editing:()=>!!document.querySelector('dialog[open],.notebook'),
+          editing:()=>!!document.querySelector('dialog[open]:not([inert]),.notebook:not([inert])'),
           request:(revision,data)=>call('sync',{account:user.id,revision,data}),
           notify:(value,remote)=>{
             update(value)
@@ -53,7 +58,7 @@ export function AccountProvider({children}){
         })
         bindWorkspace(sync)
         update(sync.status)
-        set({user,sync,prompt:!initial.revision&&hasWork(snapshot(localStorage))})
+        set({user,sync,prompt:!initial.revision&&hasWork(browserData()??{})})
         load(false)
       }catch(error){
         if(stopped)return
@@ -195,7 +200,7 @@ export function AccountPanel({close}){
   const [error,report]=useState('')
   const [busy,wait]=useState(false)
   if(!user)return <SignIn/>
-  const guest=snapshot(localStorage)
+  const guest=browserData()
   async function logout(){
     wait(true)
     try{
@@ -210,6 +215,8 @@ export function AccountPanel({close}){
       const current=snapshot(sync.store)
       const {data,conflicts}=mergeWork(snapshot(new MemoryStore()),current,guest)
       if(conflicts.length){report('Some items differ between this browser and your account. Download both backups before resolving those differences. Nothing was imported.');return}
+      if(equal(current,data)){report('All browser records are already in this account.');return}
+      if(!fitsSync(data,user.id,sync.base.revision)){report('The merged data exceeds the 4 MB account limit. Nothing was imported.');return}
       sync.store.replace(validateWorkspace(data))
       sync.changed()
       publishRemote()
@@ -227,9 +234,10 @@ export function AccountPanel({close}){
     </>:<>
       {sync.dirty&&<p>Keep this tab open until your changes sync.</p>}
       <Button onClick={()=>sync.flush(true)}><RefreshCw/>Sync now</Button>
-      {hasWork(guest)&&<div className="guest-import">
+      {!guest&&<p role="alert">Browser data could not be read. Your account is separate and can still sync.</p>}
+      {guest&&hasWork(guest)&&<div className="guest-import">
         <h4>Work on this device</h4>
-        <p>{guest.tasks.length} tasks and {guest.journals.length} journals. Import all browser data, including private notes and drafts, into this account only if it belongs to you. A separate copy stays visible in browser mode after sign-out.</p>
+        <p>{guest.tasks.length} tasks, {guest.projects.length} projects, {guest.journals.length} journals and {guest.journalDrafts.length} drafts. Import all browser data, including private notes and drafts, into this account only if it belongs to you. A separate copy stays visible in browser mode after sign-out.</p>
         <Button className="mint" disabled={busy||sync.dirty} onClick={importGuest}>Import browser data</Button>
       </div>}
     </>}

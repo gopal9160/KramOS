@@ -31,7 +31,11 @@ export class WorkspaceSync{
   }
   async flush(manual=false){
     if(this.stopped||this.conflict||this.busy)return
-    if(!this.dirty&&!manual&&this.editing())return
+    if(!this.dirty&&!manual&&this.editing()){
+      this.deferred=true
+      return
+    }
+    this.deferred=false
     clearTimeout(this.timer)
     this.busy=true
     const sent=this.dirty?snapshot(this.store):null
@@ -43,7 +47,13 @@ export class WorkspaceSync{
         this.dirty=!equal(sent,snapshot(this.store))
       }else if(response.data){
         validateWorkspace(response.data)
-        if(!this.dirty&&!manual&&this.editing())return
+        // A stale write can also return remote data. Advancing our base while
+        // a form still holds an older copy would bypass the conflict review.
+        if(!manual&&this.editing()){
+          this.deferred=true
+          if(this.dirty)this.report('Sync pending')
+          return
+        }
         const current=snapshot(this.store)
         const {data,conflicts}=this.dirty?mergeWork(this.base.data,current,response.data):{data:response.data,conflicts:[]}
         if(conflicts.length){

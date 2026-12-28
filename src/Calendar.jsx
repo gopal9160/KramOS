@@ -20,7 +20,8 @@ export function Priority({task,change}) {
 
 export default function Calendar({records, projects, edit, toggle, now, requestDelete}) {
   const [view,setView]=useState('All tasks')
-  const [cursor,move]=useState(now)
+  const [chosenDate,move]=useState(null)
+  const cursor=chosenDate??now
   const [undated,show]=useState(false)
   const week = view==='Weekly Tasks'
   const month = cursor.getMonth()
@@ -47,7 +48,7 @@ export default function Calendar({records, projects, edit, toggle, now, requestD
     </div>):'Everything is scheduled'}</div>}
     <div className="dates"><b>{cursor.toLocaleString('en-US',{month:'long',year:'numeric'})}</b>
       <Button aria-label="Previous" onClick={()=>step(-1)}><ChevronLeft/></Button>
-      <Button onClick={()=>move(now)}>Today</Button>
+      <Button onClick={()=>move(null)}>Today</Button>
       <Button aria-label="Next" onClick={()=>step(1)}><ChevronRight/></Button>
     </div>
     <div className="scroll"><div className="calendar">

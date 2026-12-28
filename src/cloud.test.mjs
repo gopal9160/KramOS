@@ -3,11 +3,48 @@ import assert from 'node:assert/strict'
 import {PGlite} from '@electric-sql/pglite'
 import {database} from '../server/workspaces.mjs'
 import {cloudHandler} from '../server/cloud.mjs'
-import {MemoryStore,snapshot,mergeWork} from './cloudData.mjs'
+import {MemoryStore,snapshot,mergeWork,fitsSync} from './cloudData.mjs'
 import {WorkspaceSync} from './sync.mjs'
 
 const empty=()=>snapshot(new MemoryStore())
+test('account imports count the UTF-8 size of the full sync request',()=>{
+  assert(fitsSync({...empty(),profile:'A'.repeat(2000000)},'a',0))
+  assert(!fitsSync({...empty(),profile:'é'.repeat(2000000)},'a',0))
+})
+test('remote data received during editing cannot silently replace the editing base',async()=>{
+  let editing=true
+  const sync=new WorkspaceSync({initial:{revision:1,data:data('old')},editing:()=>editing,
+    request:async()=>({revision:2,data:data('other device')}),notify(){}})
+  try{
+    sync.store.replace({...data('old'),profile:'New name'})
+    sync.changed()
+    await sync.flush()
+    assert(sync.deferred)
+    assert.equal(sync.base.revision,1)
+    assert.equal(snapshot(sync.store).tasks[0].title,'old')
+    sync.store.replace({...data('my edit'),profile:'New name'})
+    editing=false
+    await sync.flush(true)
+    assert.equal(sync.status,'Review changes')
+    sync.resolve('remote')
+    assert.deepEqual(snapshot(sync.store),{...data('other device'),profile:'New name'})
+  }finally{sync.stop()}
+})
 const data=title=>({...empty(),tasks:[{id:'one',title}]})
+test('the same record with reordered properties imports without a conflict',()=>{
+  const item={id:1,title:'Plan',subtasks:[{id:2,title:'One',done:false}]}
+  const copy={title:'Plan',id:1,subtasks:[{done:false,title:'One',id:2}]}
+  const merge=task=>mergeWork(empty(),{...empty(),tasks:[item]},{...empty(),tasks:[task]})
+  assert.deepEqual(merge(copy).conflicts,[])
+  assert.deepEqual(merge({...copy,title:'Review'}).conflicts,['tasks'])
+})
+test('a remote refresh does not reorder the local list after an unrelated edit',()=>{
+  const rows=[{id:'a',title:'a'},{id:'b',title:'b'}]
+  const base={...empty(),tasks:rows}
+  const mine={...base,profile:'Test'}
+  const remote={...base,tasks:[...rows].reverse()}
+  assert.deepEqual(mergeWork(base,mine,remote).data.tasks,remote.tasks)
+})
 test('Postgres enforces conditional writes and API scopes queries to the authenticated user',async()=>{
   const db=new PGlite()
   try{

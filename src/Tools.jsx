@@ -5,6 +5,7 @@ import {backup,restore,validateBackup} from './backup.mjs'
 import {entryTitle} from './Journal'
 import {useAccount} from './accountState'
 import {store,publishRemote} from './data'
+import {fitsSync} from './cloudData.mjs'
 
 export function WorkspaceSearch({collections,pages,edit,close,today,menu}){
   const [query,change]=useState('')
@@ -60,7 +61,7 @@ export function download(file){
 }
 
 export function Backups(){
-  const {sync}=useAccount()
+  const {sync,user}=useAccount()
   const [pending,review]=useState(null)
   const [message,report]=useState('')
   async function load(event){
@@ -73,11 +74,19 @@ export function Backups(){
       if(file.size>12*1024*1024)throw Error()
       const parsed=JSON.parse(await file.text())
       validateBackup(parsed)
+      if(sync&&!fitsSync(parsed.data,user.id,sync.base.revision)){
+        report('This backup exceeds the 4 MB account limit. Your workspace is unchanged.')
+        return
+      }
       review(parsed)
     }catch{report('Invalid backup. Choose a KramOS JSON file up to 12 MB. Nothing changed.')}
   }
   function apply(){
     try{
+      if(sync?.dirty){
+        report('Finish syncing your current changes before restoring a backup.')
+        return
+      }
       download(backup(store()))
       restore(store(),pending)
       if(sync){

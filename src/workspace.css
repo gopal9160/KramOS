@@ -64,6 +64,8 @@ progress::-webkit-progress-value{border-radius:3px;background:var(--color,#dc6c7
 .record{min-height:2.32rem;gap:14px;padding:0 4px}
 .record:hover{background:#202020}
 .record button:first-child{margin-right:auto;padding:5px 1px}
+.record.task{flex-wrap:wrap}
+.record.task>span{max-width:min(13rem,100%);min-width:0;overflow-wrap:anywhere}
 .finished{text-decoration:line-through;color:#aaa}
 .record small,.done,.priority{font-size:.87rem;padding:3px 7px;border-radius:4px;background:#292929;font-weight:530;white-space:nowrap}
 .done[aria-pressed=true]{color:#72cab0}

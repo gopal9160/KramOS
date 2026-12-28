@@ -3,6 +3,13 @@ import assert from 'node:assert/strict'
 import {expand,firstDate,deleteScheduled,repeatLabel} from './repeat.mjs'
 const series={id:'x',date:'2026-12-18',title:'Read',repeat:[1,3],time:'08:00',deadline:'2026-12-18T09:00'}
 const list=rows=>expand(rows,'2026-12-18','2027-01-04')
+test('a numeric series ID of zero still supports skipping just one occurrence',()=>{
+  const rows=[{...series,id:0}]
+  const [first]=list(rows)
+  const kept=list(deleteScheduled(rows,first))
+  assert.equal(kept.length,list(rows).length-1)
+  assert(!kept.some(t=>t.id===first.id))
+})
 test('custom days, year boundary and inclusive end date',()=>{
   assert.equal(firstDate(series.date,series.repeat),'2026-12-21')
   assert.deepEqual(list([{...series,until:'2026-12-30'}]).map(t=>t.date),['2026-12-21','2026-12-23','2026-12-28','2026-12-30'])

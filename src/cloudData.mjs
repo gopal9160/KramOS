@@ -1,7 +1,19 @@
 import {backup,validateBackup} from './backup.mjs'
 
-export const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
+// Object key order can change across backups. The order of list items matters.
+export function equal(a,b){
+  if(a===b)return true
+  if(!a||!b||typeof a!=='object'||typeof b!=='object')return false
+  if(Array.isArray(a)!==Array.isArray(b))return false
+  const keys=Object.keys(a)
+  return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&equal(a[k],b[k]))
+}
 export const hasWork=data=>Object.values(data).some(value=>Array.isArray(value)?value.length>0:!!value)
+export const maxSyncBytes=4000000
+export function fitsSync(data,account,revision){
+  const body=JSON.stringify({action:'sync',account,revision,data})
+  return new TextEncoder().encode(body).byteLength<=maxSyncBytes
+}
 
 export function validateWorkspace(data){
   const {focusSession,...rest}=data
@@ -46,7 +58,9 @@ export function mergeWork(base,local,remote,prefer='local'){
   const data={}
   for(const key of new Set([...Object.keys(base),...Object.keys(local),...Object.keys(remote)])){
     const old=base[key],mine=local[key],theirs=remote[key]
-    if(key.startsWith('habits.')){
+    if(equal(old,mine)){
+      if(theirs!==undefined)data[key]=theirs
+    }else if(key.startsWith('habits.')){
       const ids=new Set([...(mine||[]),...(theirs||[])])
       data[key]=[...ids].filter(id=>choose(old?.includes(id)??false,mine?.includes(id)??false,theirs?.includes(id)??false,key))
     }else if(Array.isArray(mine)&&Array.isArray(theirs)){

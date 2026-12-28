@@ -84,9 +84,17 @@ export function Journal({entries,drafts,today,tasks,onWriting,save,remove}){
     setOpen(next)
     onWriting(true)
   }
-  function close(deleting=false){
+  function close(deleting=false,commit=false){
     if(closing)return
-    if(deleting)remove(open.id)
+    try{
+      if(deleting)remove(open.id)
+      else if(commit&&pending.has(open.id)&&(open.title?.trim()||open.body?.trim())){
+        save({...open,date:open.date||today,updated:Date.now()})
+      }
+    }catch{
+      fail(true)
+      return
+    }
     if(!matches.some(j=>j.id===open.id)){search('');filter('');star(false)}
     confirm(false)
     finish(true)
@@ -123,7 +131,7 @@ export function Journal({entries,drafts,today,tasks,onWriting,save,remove}){
     <div className="day-head"><h1>Journal</h1>
       {count>0&&<small className="writing-streak"><Feather/>{count} {count===1?'day':'days'} in a row</small>}
       <Button ref={button} className="mint journal-new" disabled={!!open} onClick={e=>begin(null,e.currentTarget)}><Plus/>New Journal</Button>
-      {open&&<Button className="mint journal-done" disabled={failed||closing} onClick={()=>close()}><CheckCheck/>Done</Button>}
+      {open&&<Button className="mint journal-done" disabled={failed||closing} onClick={()=>close(false,true)}><CheckCheck/>Done</Button>}
     </div>
     <div className="journal-stage">
       <div className="journal-shelf" inert={!!open}>
@@ -159,8 +167,9 @@ export function Journal({entries,drafts,today,tasks,onWriting,save,remove}){
         {confirming&&<div className="delete-check">Delete this entry?
           <Chip onClick={()=>confirm(false)}>Cancel</Chip><Chip onClick={()=>close(true)}>Confirm delete</Chip>
         </div>}
+        {failed&&<p role="alert">This change could not be saved. Keep a copy of your writing before leaving.</p>}
         <JournalEditor key={open.id} item={open} tasks={tasks} inline today={today}
-          saveDraft={next=>{save(next);fail(false)}} onError={()=>fail(true)} saveEntry={()=>close()}/>
+          saveDraft={next=>{save(next);fail(false)}} onError={()=>fail(true)} saveEntry={()=>close(false,true)}/>
       </div>}
     </div>
   </div>
@@ -168,7 +177,7 @@ export function Journal({entries,drafts,today,tasks,onWriting,save,remove}){
 
 export function JournalEditor({item,original,draft,saveDraft,saveEntry,discard,remove,tasks,hidden,inline=false,today,onError}){
   const {user,status}=useAccount()
-  const [entry,set]=useState(item)
+  const [entry,set]=useState(()=>({...item,date:item.date||today,period:item.period||'day'}))
   const [saved,mark]=useState(false)
   const written=useRef(!!(item.title||item.body))
   const [error,report]=useState('')
@@ -218,7 +227,7 @@ export function JournalEditor({item,original,draft,saveDraft,saveEntry,discard,r
     </div>
     {guide&&<div className="writing-prompts">{prompts[entry.period].map(text=><Chip key={text} onClick={()=>{append(text);show(false)}}><Plus/>{text}</Chip>)}</div>}
     <textarea ref={body} data-writing autoFocus={!inline} aria-label="Journal entry" placeholder={prompts[entry.period][0]} value={entry.body||''} onChange={e=>update({body:e.target.value})}/>
-    {error&&<p role="alert">{error}</p>}
+    {error&&!inline&&<p role="alert">{error}</p>}
     <div className="writing-status"><span>{words} {words===1?'word':'words'}</span><span role="status">{error?'':user?status:inline?(saved?'Saved':''):draft?'Draft saved in this browser':''}</span></div>
     {!inline&&<div className="editor-actions">
       {original&&<Button type="button" className="danger" onClick={remove}><Trash2/>Delete</Button>}

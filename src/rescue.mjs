@@ -34,6 +34,15 @@ export function clock(n) {
   return [Math.floor(n / 60), n % 60].map(x => String(x).padStart(2,'0')).join(':')
 }
 
+// An empty datetime-local input is saved as ''. Only a real date can be due.
+export function dueBy(task,today){
+  return !!task.deadline && task.deadline.slice(0,10)<=today
+}
+export function deadlineTime(task){
+  if(!task.deadline)return ''
+  return task.deadline.length===10?task.deadline+'T23:59':task.deadline
+}
+
 export function freeSlots(start, end, busy) {
   const gaps = []
   let cursor = start
@@ -66,12 +75,12 @@ export function planDay(tasks, {today, start, end, pause, includeInbox, firstId}
       }
       continue
     }
-    if (task.date || includeInbox || task.deadline?.slice(0,10) <= today) {
+    if (task.date || includeInbox || dueBy(task,today)) {
       const waiting=blockers(task,tasks)
       if(waiting.length){
         blocked.push({task,waiting})
-        if(task.date===today && task.time){
-          const at=minutes(task.time)
+        if((task.date===today||task.date===yesterday) && task.time){
+          const at=minutes(task.time)-(task.date===yesterday?1440:0)
           busy.push({start:at,end:at+(task.duration||30),title:task.title})
         }
       } else work.push(task)
@@ -85,16 +94,16 @@ export function planDay(tasks, {today, start, end, pause, includeInbox, firstId}
   const changes = new Map()
   const remaining = []
   // A manual choice wins the first fitting slot. Surface any deadline it displaces.
-  const urgentDeadline=t=>t.deadline?.slice(0,10)<=today?t.deadline:'z'
+  const urgentDeadline=t=>dueBy(t,today)?deadlineTime(t):'z'
   work.sort((a,b) => Number(b.id===firstId)-Number(a.id===firstId) ||
     urgentDeadline(a).localeCompare(urgentDeadline(b)) ||
     (a.priority || 'P2').localeCompare(b.priority || 'P2') ||
-    (a.deadline || 'z').localeCompare(b.deadline || 'z') ||
+    (deadlineTime(a) || 'z').localeCompare(deadlineTime(b) || 'z') ||
     (a.date || 'z').localeCompare(b.date || 'z'))
   for (const task of work) {
     const duration = task.duration || 30
     const due = task.deadline?.slice(0,10)
-    const limit = due < today ? 0 : due === today ? minutes(task.deadline.slice(11)) : end
+    const limit = !due || due > today ? end : due < today ? 0 : minutes(deadlineTime(task).slice(11))
     const room = slot => Math.min(limit,slot.end) - slot.start
     let slot = slots.find(s => room(s) >= duration)
     if (!slot && task.split && !task.subtasks?.length && !prerequisites.has(task.id) && (!due || due > today)) {
@@ -109,7 +118,7 @@ export function planDay(tasks, {today, start, end, pause, includeInbox, firstId}
       changes.set(task.id,{date:today,time:clock(at),duration:used})
     }
     if (used < duration) {
-      const urgent = due <= today
+      const urgent = dueBy(task,today)
       remaining.push({task, duration:duration-used, partial:used>0, urgent})
     }
   }

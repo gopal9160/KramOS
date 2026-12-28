@@ -4,6 +4,7 @@ import {CalendarDays, Clock3, Timer, Flag, ChevronDown, Video, Folder, CornerDow
 import {TaskFields} from './Mission.jsx'
 import {iso,shift} from './Calendar'
 import {parseTask} from './quick.mjs'
+import {deadlineTime} from './rescue.mjs'
 import {colors,eventColor} from './schedule.mjs'
 import {Repeat2} from 'lucide-react'
 import {dayNames,firstDate,repeatLabel} from './repeat.mjs'
@@ -29,7 +30,7 @@ export default function QuickTask({item,series,editSeries,projects,tasks,items,s
   const parsed=editing||literal?{title:raw.trim()}:parseTask(raw)
   const priority=chosenPriority??parsed.priority??item.priority??'P2'
   const today=iso(now), tomorrow=iso(shift(now,1))
-  const date=manual.date??(parsed.day==='tomorrow'?tomorrow:parsed.day?today:item.date??today)
+  const date=manual.date??(parsed.day==='tomorrow'?tomorrow:parsed.day?today:item.date??(editing?'':today))
   const nextQuarter=Math.min(1439,Math.ceil((now.getHours()*60+now.getMinutes()+1)/15)*15)
   const suggestion=date&&date!==today?'09:00':[Math.floor(nextQuarter/60),nextQuarter%60].map(n=>String(n).padStart(2,'0')).join(':')
   const time=(manual.time??parsed.time??item.time)||((meeting||fixed)?suggestion:'')
@@ -127,7 +128,7 @@ export default function QuickTask({item,series,editSeries,projects,tasks,items,s
     </div>
     <div className="advanced" hidden={panel!=='details'} onInvalid={()=>open('details')}>
       <TaskFields item={item} tasks={tasks} items={items} onChange={setItems}/>
-      <label>Deadline<input type="datetime-local" name="deadline" defaultValue={item.deadline}/></label>
+      <label>Deadline<input type="datetime-local" name="deadline" defaultValue={deadlineTime(item)}/></label>
       <label><input type="checkbox" name="fixed" checked={fixed} onChange={e=>lock(e.target.checked)}/> Keep time fixed</label>
       <label><input type="checkbox" name="split" defaultChecked={item.split}/> Allow splitting across days</label>
     </div>

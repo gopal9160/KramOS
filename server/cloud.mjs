@@ -1,5 +1,5 @@
 import {handleAuthRequest,NEON_AUTH_SESSION_COOKIE_NAME as tokenName} from '@neon/auth/server'
-import {validateWorkspace} from '../src/cloudData.mjs'
+import {maxSyncBytes,validateWorkspace} from '../src/cloudData.mjs'
 import {lifetime,randomToken,verifyGoogle} from './google.mjs'
 
 const googleCookie='__Host-kramos-google'
@@ -13,7 +13,7 @@ export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,go
     if(request.headers.get('origin')!==origin||request.headers.get('content-type')!=='application/json')return respond({},403)
     if(!authUrl||!workspace)return respond({},503)
     const raw=await request.text()
-    if(Buffer.byteLength(raw)>4000000)return respond({},413)
+    if(Buffer.byteLength(raw)>maxSyncBytes)return respond({},413)
     let input
     try{input=JSON.parse(raw)}catch{return respond({},400)}
     const {action,email,otp,account,revision,data}=input??{}

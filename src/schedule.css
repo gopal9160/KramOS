@@ -35,8 +35,14 @@
 .schedule .agenda-entry>button{white-space:nowrap;text-overflow:ellipsis;padding:2px 4px}
 .timed>button:before{content:'';display:inline-block;height:9px;width:9px;border-radius:50%;background:var(--event);margin-right:5px}
 .schedule .event-tools{position:absolute;right:1px;top:0;display:flex;opacity:0;background:#212423;border-radius:5px;color:white}
-.schedule .event-tools button{padding:4px;font-size:12px}
-.schedule article:hover .event-tools,.event-tools:focus-within{opacity:1}
+.schedule .event-tools button{min-height:0;padding:4px;font-size:12px}
+.schedule article:hover .event-tools,.schedule .event-tools:focus-within{opacity:1}
+.schedule .agenda-entry>button,.schedule .event-block>button{min-height:0}
+@media(hover:none){
+  .schedule .event-tools{opacity:1}
+  .schedule article:has(.event-tools)>button{padding-right:48px}
+  .schedule .event-tools button{width:23px;height:22px;justify-content:center}
+}
 .schedule .event-tools button:hover{color:var(--mint)}
 .schedule .event-tools button:last-child:hover{color:#ffafaa}
 .checked>button{text-decoration:line-through;opacity:.65}
@@ -44,7 +50,7 @@
 .time-table.week{min-width:840px}
 .date-strip,.time-grid{display:grid;grid-template-columns:58px repeat(var(--days),minmax(0,1fr))}
 .date-strip{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--line);padding-bottom:6px}
-.date-strip>div{padding:0 3px}
+.date-strip>div{padding:0 3px;min-width:0;max-height:clamp(126px,30dvh,245px);overflow-y:auto;scrollbar-width:thin}
 .date-strip small{align-self:end;text-align:center;color:#b8bfbc;font-size:11px}
 .schedule .date-strip .day-number{height:43px;min-width:43px;font-size:25px;font-weight:420}
 .time-grid{height:1536px}

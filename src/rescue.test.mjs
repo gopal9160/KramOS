@@ -7,6 +7,25 @@ const window={today,start:540,end:660}
 const task={id:1,date:today,title:'Study',duration:60}
 const call={id:2,date:today,title:'Call',meeting:true,time:'09:30',duration:30}
 
+test('empty deadlines from the task editor are optional, including for the inbox',()=>{
+  const normal={...task,deadline:''}
+  const inbox={...normal,id:3,date:''}
+  const plan=planDay([normal,inbox],window)
+  assert.equal(plan.workload,60)
+  assert.equal(plan.changes.get(normal.id)?.time,'09:00')
+  assert.equal(plan.remaining.length,0)
+  assert.equal(planDay([normal],{...window,end:550}).remaining[0].urgent,false)
+  assert.equal(planDay([inbox],{...window,includeInbox:true}).changes.size,1)
+})
+test('day-only deadlines allow the full day and blocked overnight work reserves time',()=>{
+  const due={...task,deadline:today}
+  assert.equal(planDay([due],window).changes.get(task.id)?.time,'09:00')
+  const early={...task,id:4,deadline:today+'T10:00'}
+  assert.deepEqual([...planDay([due,early],window).changes.keys()],[4,1])
+  const blocked={...task,id:3,date:'2026-12-15',time:'23:30',dependsOn:[1]}
+  assert.equal(planDay([task,blocked],{today,start:0,end:90}).changes.get(task.id).time,'00:30')
+})
+
 test('a chosen task can go first and displaced deadlines stay visible',()=>{
   const due={...task,id:3,deadline:today+'T10:00'}
   const plan=planDay([due,task],{...window,firstId:task.id})

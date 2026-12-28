@@ -9,7 +9,8 @@ export default function Panel({title, icon: Icon, tabs=[], tab, change, add, chi
   const [full, expand] = useState(false)
   const [compact, dense] = useState(false)
   const filter = rows => {
-    const matches = rows.filter(r => (r.title || r.name).toLowerCase().includes(query.toLowerCase()))
+    const term=query.trim().toLowerCase()
+    const matches = rows.filter(r => !term||[r.title,r.name,r.body].join(' ').toLowerCase().includes(term))
     return reverse ? matches.reverse() : matches
   }
   return <Card as="section" id={title.toLowerCase()} className={(full?'full ':'')+(compact?'dense':'')}

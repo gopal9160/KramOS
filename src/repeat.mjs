@@ -47,6 +47,6 @@ export function deleteScheduled(records,item,whole=false){
       .map(t=>t.dependsOn?{...t,dependsOn:t.dependsOn.filter(id=>!belongs(id))}:t)
   }
   const remaining=removeTask(records,item.id)
-  if(!item.seriesId)return remaining
+  if(item.seriesId==null)return remaining
   return remaining.map(t=>t.id===item.seriesId?{...t,skipped:[...(t.skipped||[]),item.originalDate]}:t)
 }
