@@ -1,5 +1,5 @@
 import React,{useLayoutEffect,useRef,useState} from 'react'
-import {ChevronLeft,ChevronRight,Plus,Trash2,Zap,Check} from 'lucide-react'
+import {ChevronLeft,ChevronRight,Plus,Trash2,Zap,Check,Repeat2} from 'lucide-react'
 import {useReducedMotion} from 'framer-motion'
 import {Button,Chip,motion,spring} from './ui'
 import {iso,shift} from './Calendar'
@@ -131,10 +131,12 @@ export default function Schedule({records,projects,edit,now,toggle,reschedule,re
     </div>
   }
   function entry(t,segment){
-    const text=(segment?labelTime(segment.start)+' ':'')+(t.seriesId||t.recurring?'↻ ':'')+(t.title||t.name)
+    const text=(segment?labelTime(segment.start)+' ':'')+(t.title||t.name)
     return <article key={t.id} className={'agenda-entry '+(segment?'timed':'filled')+(t.done?' checked':'')}
       data-google={t.google} style={{'--event':eventColor(t),color:t.google&&!segment?googleInk(t.googleColor):undefined}}>
-      <button title={t.google?text+' · Google Calendar':text} onClick={()=>open(t)} onPointerDown={month&&t.date?e=>begin(e,t,'move'):undefined}>{text}</button>
+      <button title={t.google?text+' · Google Calendar':text} onClick={()=>open(t)} onPointerDown={month&&t.date?e=>begin(e,t,'move'):undefined}>
+        {(t.seriesId||t.recurring)&&<Repeat2 aria-label="Repeats"/>}{text}
+      </button>
       {tools(t)}
     </article>
   }
@@ -147,20 +149,23 @@ export default function Schedule({records,projects,edit,now,toggle,reschedule,re
   const title=week&&start.getMonth()!==last.getMonth()?monthLabel(start)+' – '+monthLabel(last):monthLabel(cursor)
   const zone=Intl.DateTimeFormat('en-IN',{timeZoneName:'short'}).formatToParts(now).find(p=>p.type==='timeZoneName')?.value
   return <div id="calendar" className="schedule">
-    <div className="schedule-bar">
-      <Button className="today-btn" onClick={jumpToToday}>Today</Button>
-      <Button aria-label="Previous" onClick={()=>step(-1)}><ChevronLeft/></Button>
-      <Button aria-label="Next" onClick={()=>step(1)}><ChevronRight/></Button>
-      <strong aria-live="polite">{title}</strong>
+    <div className="calendar-head">
+      <h1>Calendar</h1>
       <div className="view-picker">{['Day','Week','Month'].map(v=><Chip key={v} aria-pressed={view===v} onClick={()=>setView(v)}>{v}</Chip>)}</div>
       <Button className="mint" onClick={()=>create(iso(cursor))}><Plus/>Create</Button>
     </div>
     <div className="schedule-options">
+      <div className="schedule-bar">
+        <Button className="today-btn" onClick={jumpToToday}>Today</Button>
+        <Button aria-label="Previous" onClick={()=>step(-1)}><ChevronLeft/></Button>
+        <Button aria-label="Next" onClick={()=>step(1)}><ChevronRight/></Button>
+        <strong aria-live="polite">{title}</strong>
+      </div>
       <select aria-label="Calendar filter" value={filter} onChange={e=>select(e.target.value)}>
         {['All tasks','Meetings','Projects'].map(v=><option key={v}>{v}</option>)}
       </select>
-      <Button aria-pressed={undated} onClick={()=>show(!undated)}>No date ({missing.length})</Button>
-      <Button className="schedule-rescue" onClick={rescue}><Zap/>Rescue My Day</Button>
+      {(!!missing.length||undated)&&<Button aria-pressed={undated} onClick={()=>show(!undated)}>No date ({missing.length})</Button>}
+      <Button className="rescue-trigger schedule-rescue" onClick={rescue}><Zap/>Rescue My Day</Button>
       {undo&&<Button onClick={undo}>Undo plan</Button>}
       <CalendarConnection calendar={google} edit={edit}/>
     </div>
@@ -185,7 +190,7 @@ export default function Schedule({records,projects,edit,now,toggle,reschedule,re
       </div>:<div className={'time-table '+(week?'week':'')} style={{'--days':count}}>
         <div className="date-strip">
           <small>{zone}</small>
-          {days.map(d=><div key={d.date}><b>{dayLabel(d.day)}</b>{dayNumber(d,false)}
+          {days.map(d=><div key={d.date}><div className="day-stamp"><b>{dayLabel(d.day)}</b>{dayNumber(d,false)}</div>
             {d.all.map(t=>entry(t))}
           </div>)}
         </div>
@@ -195,11 +200,12 @@ export default function Schedule({records,projects,edit,now,toggle,reschedule,re
             onClick={e=>{if(e.target===e.currentTarget)create(d.date,clock(minuteAt(e.currentTarget,e.clientY)))}}>
             {layout(d.events).map(({task:t,start,end,offset,lane,columns})=>{
               const text=labelTime(start)+' – '+labelTime(end)
-              return <motion.article key={t.id} data-google={t.google} className={'event-block '+(t.done?'checked':'')}
+              return <motion.article key={t.id} data-google={t.google} data-short={end-start<45} className={'event-block '+(t.done?'checked':'')}
                 initial={false} animate={{top:percent(start),height:percent(end-start)}} transition={reduce?{duration:0}:spring}
-                style={{'--event':eventColor(t),color:t.google?googleInk(t.googleColor):undefined,left:lane/columns*100+'%',width:'calc('+100/columns+'% - 3px)'}}>
+                style={{'--event':eventColor(t),left:lane/columns*100+'%',width:'calc('+100/columns+'% - 4px)'}}>
                 <button title={t.title+' · '+text+(t.google?' · Google Calendar':'')} onClick={()=>open(t)} onPointerDown={e=>begin(e,t,'move',offset)}>
-                  <strong>{(t.seriesId||t.recurring)&&'↻ '}{t.title}</strong><span style={{flexBasis:end-start>=35?'100%':'auto'}}>{end-start<35?' · ':''}{week&&columns>1?labelTime(start):text}{t.google&&!week&&end-start>=45?' · Google Calendar':''}</span>
+                  <strong>{(t.seriesId||t.recurring)&&<Repeat2 aria-label="Repeats"/>}{t.title}</strong>
+                  <span style={{flexBasis:end-start>=35?'100%':'auto'}}>{end-start<35?' · ':''}{week&&columns>1?labelTime(start):text}{t.google&&!week&&end-start>=45?' · Google Calendar':''}</span>
                 </button>
                 {tools(t)}
                 {!t.google&&<div className="resize-event" title="Drag to adjust duration" onPointerDown={e=>begin(e,t,'resize',offset)}/>}

@@ -177,6 +177,12 @@ try{
     await page.keyboard.press('Escape')
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   }
+  await b.goto(origin+'/#today')
+  await b.waitForSelector('.schedule-preview .upcoming-event:has-text("Team offsite")')
+  assert.equal(await b.locator('.plan-row ~ .day-line:has-text("Team offsite")').count(),0)
+  assert.equal(await b.locator('.upcoming-event:has-text("Team offsite") time').innerText(),'All day')
+  await b.click('.upcoming-event:has-text("Team offsite")')
+  await b.waitForSelector('.date-strip [data-google]:has-text("Team offsite")')
   for(const name of ['Week','Month']){
     await a.getByRole('button',{name,exact:true}).click()
     await a.waitForSelector((name==='Week'?'.week':'.month-table')+' [data-google]:has-text("Project huddle")')

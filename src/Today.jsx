@@ -5,6 +5,7 @@ import {iso,shift,Priority} from './Calendar'
 import {useSaved,read} from './data'
 import {nextAction} from './today.mjs'
 import {minutes} from './rescue.mjs'
+import {eventColor,labelTime,segments} from './schedule.mjs'
 import {useGoogleCalendar} from './GoogleCalendar'
 import {blockers} from './mission.mjs'
 import {Meter} from './Panel'
@@ -50,12 +51,35 @@ function Round({done,onClick,title}){
   return <Button className="round" aria-label={(done?'Undo ':'Complete ')+title} aria-pressed={done} onClick={onClick}>{done&&<Check/>}</Button>
 }
 
+function SchedulePreview({google,tasks,today,yesterday,minute}){
+  const timed=segments([...tasks.filter(t=>!t.done),...google.rows],today,yesterday)
+    .filter(s=>s.end>minute)
+  const allDay=google.rows.filter(t=>!t.time).map(task=>({task}))
+  const agenda=[...timed,...allDay]
+  const fallback=google.status==='loading'?'Checking Google Calendar…':
+    google.status==='reconnect'?'Reconnect Google Calendar to see your events.':
+    google.error||'Nothing scheduled for the rest of today.'
+  return <div className="day-list schedule-preview">
+    <div className="list-title"><h3>Schedule</h3><a href="#calendar"><CalendarDays/>Calendar</a></div>
+    {!agenda.length&&<p className="empty-list">{fallback}</p>}
+    {agenda.slice(0,3).map(({task,start})=>{
+      const active=start!=null&&start<=minute
+      return <a key={task.id} className="upcoming-event" href="#calendar"
+        title={task.title+(task.google?' · Google Calendar':'')}>
+        <time>{start==null?'All day':labelTime(start)}</time>
+        <i style={{background:eventColor(task)}}/>
+        <span>{task.title}</span>
+        {active&&<small>Now</small>}
+      </a>
+    })}
+    {agenda.length>3&&<a className="day-link" href="#calendar">View {agenda.length-3} more <ArrowUpRight/></a>}
+  </div>
+}
+
 export function Today({now,tasks,daily,check,toggle,edit,focus,startJournal,rescue,undo,capture,prioritize}){
   const today=iso(now)
   const minute=now.getHours()*60+now.getMinutes()
   const google=useGoogleCalendar(today,today)
-  const agenda=google.rows.filter(t=>!t.time||minutes(t.time)+t.duration>minute)
-    .sort((a,b)=>a.time.localeCompare(b.time))
   const yesterday=iso(shift(now,-1))
   const {task,reason,upcoming}=nextAction(tasks,today,minute)
   function rowStatus(t){
@@ -64,7 +88,7 @@ export function Today({now,tasks,daily,check,toggle,edit,focus,startJournal,resc
     if(!t.date)return 'Inbox'
     if(t.date===yesterday&&t.time&&minutes(t.time)+(t.duration||30)>1440+minute)return 'In progress'
     if(t.date<today)return 'Overdue'
-    return t.time||(t.duration||30)+' min'
+    return t.time?labelTime(minutes(t.time)):(t.duration||30)+' min'
   }
   const rows=tasks.filter(t=>t.date===today||(t.done?t.completedOn===today:!t.date||t.date<today))
     .sort((a,b)=>Number(a.done)-Number(b.done)||(a.time||'z').localeCompare(b.time||'z'))
@@ -74,14 +98,13 @@ export function Today({now,tasks,daily,check,toggle,edit,focus,startJournal,resc
   const completed=rows.filter(t=>t.done).length
   return <div className="day-home">
     <div className="day-head">
-      <div><h1>Today</h1><span>{now.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}</span></div>
-      <Button className="secondary" onClick={add}><Plus/>Add task</Button>
+      <div className="day-date"><h1>Today</h1><time dateTime={today}>{now.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}</time></div>
+      <Button className="secondary quick-add" onClick={add}><Plus/>Add task <kbd>Alt N</kbd></Button>
     </div>
     <Card className="spotlight">
-      {(focus.session||task)&&<div className="eyebrow">{focus.session?'Focus session':upcoming?'Up next':'Do now'}</div>}
       <h2>{focus.session?.title||task?.title||(rows.some(r=>!r.done)?'Finish the blocking tasks first':rows.length?'You’re all caught up':'What matters today?')}</h2>
       {focus.session?<a className="mint" href="#focus">Return to focus <ArrowUpRight/></a>:task?<>
-        <p><Clock3/>{task.duration||30} min <i/> {reason}</p>
+        <p><Clock3/>{task.duration||30} min <i/> {upcoming?'Up next at '+labelTime(minutes(task.time)):reason}</p>
         <div className="spot-actions">
           {upcoming?<Button className="mint" onClick={()=>edit('Task',task)}>View task</Button>:<>
             <Button className="mint" onClick={()=>focus.start(task,Math.min(25,task.duration||30))}><Play/>Start focus</Button>
@@ -97,15 +120,14 @@ export function Today({now,tasks,daily,check,toggle,edit,focus,startJournal,resc
     </Card>
     <div className="day-grid">
       <Card className="day-list">
-        <div className="list-title"><h3>My day</h3><a href="#calendar"><CalendarDays/>Calendar</a></div>
-        <div className="day-line plan-row"><Button onClick={rescue}><Zap/>Rescue My Day</Button>{undo&&<Button onClick={undo}>Undo plan</Button>}
+        <div className="list-title plan-row">
+          <h3>My day</h3>
           {!!rows.length&&<small>{completed} of {rows.length} done</small>}
+          <Button className="rescue-trigger" onClick={rescue}><Zap/>Rescue My Day</Button>
+          {undo&&<Button onClick={undo}>Undo plan</Button>}
         </div>
-        {agenda.slice(0,3).map(t=><a className="day-line google-today" key={t.id} href="#calendar" title={t.title+' · Google Calendar'}>
-          <CalendarDays color={t.googleColor}/><span>{t.title}</span><small>{t.time||'All day'}</small>
-        </a>)}
-        {agenda.length>3&&<a className="day-link" href="#calendar">{agenda.length-3} more on Google Calendar <ArrowUpRight/></a>}
-        {!rows.length&&!agenda.length&&<p className="empty-list">Tasks due today and unfinished work appear here.</p>}
+        {!!rows.length&&<progress aria-label="Tasks completed" value={completed} max={rows.length}/>}
+        {!rows.length&&<p className="empty-list">Tasks due today and unfinished work appear here.</p>}
         {rows.slice(0,showAll?rows.length:6).map(t=><div key={t.id} className="day-line">
           <Round title={t.title} done={t.done} onClick={()=>toggle(t)}/>
           <Button onClick={()=>edit('Task',t)} className={t.done?'finished':''}>{t.title}</Button>
@@ -115,14 +137,17 @@ export function Today({now,tasks,daily,check,toggle,edit,focus,startJournal,resc
         {rows.length>6&&<Button className="day-link" onClick={()=>expand(!showAll)}>{showAll?'Show less':'Show '+(rows.length-6)+' more'}</Button>}
         <a className="day-link" href="#tasks">All tasks <ArrowUpRight/></a>
       </Card>
-      <Card className="day-list">
-        <div className="list-title"><h3>Habits</h3><a href="#habits">{daily.length?daily.filter(h=>h.done).length+' of '+daily.length+' done':'Manage'}<ChevronRight/></a></div>
-        {!daily.length&&<p className="empty-list">Pick a routine you want to repeat every day.</p>}
-        {daily.map(h=><div key={h.id} className="day-line">
-          <Round done={h.done} title={h.name} onClick={()=>check(h.id)}/>
-          <Button onClick={()=>edit('Habit',h)} className={h.done?'finished':''}>{h.name}</Button>
-        </div>)}
-        <Button className="day-link" onClick={()=>edit('Habit')}><Plus/>Add habit</Button>
+      <Card className="day-side">
+        <SchedulePreview {...{google,tasks,today,yesterday,minute}}/>
+        <div className="day-list">
+          <div className="list-title"><h3>Habits</h3><a href="#habits">{daily.length?daily.filter(h=>h.done).length+' of '+daily.length+' done':'Manage'}<ChevronRight/></a></div>
+          {!daily.length&&<p className="empty-list">Pick a routine you want to repeat every day.</p>}
+          {daily.map(h=><div key={h.id} className="day-line">
+            <Round done={h.done} title={h.name} onClick={()=>check(h.id)}/>
+            <Button onClick={()=>edit('Habit',h)} className={h.done?'finished':''}>{h.name}</Button>
+          </div>)}
+          <Button className="day-link" onClick={()=>edit('Habit')}><Plus/>Add habit</Button>
+        </div>
         <Button className="journal-link" onClick={startJournal}><Feather/>Today’s journal <ArrowUpRight/></Button>
       </Card>
     </div>
@@ -158,30 +183,46 @@ export function Insights({tasks,now,focus}){
   const days=history.slice(-7)
   const [selected,pick]=useState(null)
   const detail=history.find(d=>d.date===selected)||days.at(-1)
-  return <Card className="report"><h3>Last seven days</h3>
-    <div className="week-chart">{days.map(d=><div key={d.day}>
-      <strong>{d.tasks+d.habits}</strong>
-      <div style={{height:140*(d.tasks+d.habits)/Math.max(1,...days.map(x=>x.tasks+x.habits))}}/>
-      {d.day}
-    </div>)}</div>
-    <p>Completed tasks and habit check-ins</p>
-    {['tasks','habits','focus'].map((k,i)=><div className="day-line" key={k}>{['Tasks completed','Habit check-ins','Minutes in finished focus sessions'][i]}<b>{days.reduce((sum,d)=>sum+d[k],0)}</b></div>)}
-    <h3>Activity over 13 weeks</h3>
-    <div className="activity">{history.map(d=><button key={d.date} aria-label={d.date+' · '+d.tasks+' tasks, '+d.habits+' habits, '+d.focus+' minutes'}
-      aria-pressed={detail.date===d.date} data-level={Math.min(4,d.tasks+d.habits+Number(d.focus>0))}
-      onClick={()=>pick(d.date)}/>)}</div>
-    <p aria-live="polite">{detail.date} · {detail.tasks} tasks · {detail.habits} habits · {detail.focus} min focused</p>
+  const max=Math.max(1,...days.map(d=>d.tasks+d.habits))
+  const dateLabel=date=>new Date(date+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric'})
+  return <Card className="report insight-grid">
+    <div>
+      <h3>Last seven days</h3>
+      <p>Completed tasks and habit check-ins</p>
+      <div className="week-chart">{days.map(d=><div key={d.day}>
+        <strong>{d.tasks+d.habits}</strong>
+        <div style={{height:140*(d.tasks+d.habits)/max}}/>
+        {d.day}
+      </div>)}</div>
+      {['tasks','habits','focus'].map((k,i)=><div className="day-line" key={k}>{['Tasks completed','Habit check-ins','Minutes focused'][i]}<b>{days.reduce((sum,d)=>sum+d[k],0)}</b></div>)}
+    </div>
+    <div>
+      <h3>Activity over 13 weeks</h3>
+      <p>{dateLabel(history[0].date)} – {dateLabel(history.at(-1).date)}</p>
+      <div className="activity-map">
+        <div className="weekdays" aria-hidden="true">{days.map(d=><span key={d.day}>{d.day}</span>)}</div>
+        <div className="activity">{history.map(d=><button key={d.date} aria-label={d.date+' · '+d.tasks+' tasks, '+d.habits+' habits, '+d.focus+' minutes'}
+          title={dateLabel(d.date)} aria-pressed={detail.date===d.date} data-level={Math.min(4,d.tasks+d.habits+Number(d.focus>0))}
+          onClick={()=>pick(d.date)}/>)}</div>
+      </div>
+      <div className="activity-key">Less{[0,1,2,3,4].map(level=><i key={level} data-level={level}/>)}More</div>
+      <p aria-live="polite"><strong>{dateLabel(detail.date)}</strong> · {detail.tasks} {detail.tasks===1?'task':'tasks'} · {detail.habits} {detail.habits===1?'habit':'habits'} · {detail.focus} min focused</p>
+    </div>
   </Card>
 }
 
 export function Goals({projects,goals,tasks,edit,toggle}){
+  const linked=projects.filter(p=>p.goal)
   return <Card className="report">
-    <Button className="mint" onClick={()=>edit('Goal')}><Plus/>Add goal</Button>
+    <h3>Personal goals</h3>
+    {!goals.length&&<p>Set a goal to track something you want to finish.</p>}
     {goals.map(g=><div key={g.id} className="day-line"><Round title={g.title} done={g.done} onClick={()=>toggle(g)}/>
       <Button className={g.done?'finished':''} onClick={()=>edit('Goal',g)}>{g.title}</Button></div>)}
     <h3>Project goals</h3>
-    {projects.filter(p=>p.goal).map(p=><div className="day-line" key={p.id}>
-      <Button onClick={()=>edit('Project',p)}>{p.goal}</Button><Meter rows={tasks.filter(t=>t.project===p.id)} color="#72c6ad"/>
+    {!linked.length&&<p>Add a goal to a project to see how its tasks are progressing.</p>}
+    {linked.map(p=><div className="day-line" key={p.id}>
+      <Button className="goal-name" onClick={()=>edit('Project',p)}>{p.goal}<small>{p.name}</small></Button>
+      <Meter rows={tasks.filter(t=>t.project===p.id)} color="#72c6ad"/>
     </div>)}
     <a className="day-link" href="#projects">Manage projects <ChevronRight/></a>
   </Card>

@@ -44,7 +44,7 @@ export default function Calendar({records, projects, edit, toggle, now, requestD
     <Trash2/>
   </Button>
   return <Panel title="Calendar" icon={CalendarDays} tabs={[[ 'Weekly Tasks',CalendarRange],['All tasks',ListChecks],['Projects',Folder],['Meetings',Video]]}
-    tab={view} change={setView} add={()=>create(iso(cursor))}
+    tab={view} change={setView} add={()=>create(iso(cursor))} addLabel={view==='Projects'?'New project':view==='Meetings'?'New meeting':'New task'}
     action={<Button aria-pressed={undated} onClick={()=>show(!undated)}>No date ({missing.length})</Button>}>
     {event&&<GoogleEvent event={event} close={()=>inspect(null)}/>}
     {undated && <div>{missing.length?missing.map(item=><div className="calendar-actions" key={item.id}>

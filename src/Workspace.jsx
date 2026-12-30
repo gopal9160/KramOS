@@ -2,7 +2,7 @@ import {Button,Sidebar,Modal,Toast,AnimatePresence,motion} from './ui'
 import {useReducedMotion} from 'framer-motion'
 import React, {useEffect,useCallback,useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {Hourglass, Gamepad2, Folder, CircleCheck, CircleUser, Layers, Zap, ArrowRight, Triangle,
+import {Repeat2, Folder, CircleCheck, CircleUser, Layers, Zap, ArrowRight,
   Square, SquareCheck, List, Flame, Sun, Moon, Sunrise, Check, Code, BookOpen, Laptop, Target,
   Coffee, ArrowRightCircle, History, CalendarCheck, Download, AlertCircle, X,
   Briefcase, Brain, Notebook, Pen, CalendarDays, Pencil, FolderOpen} from 'lucide-react'
@@ -24,10 +24,13 @@ import {Today,Goals,Insights,Focus,useFocus,pages} from './Today.jsx'
 import './motion.css'
 import {deleteScheduled} from './repeat.mjs'
 import {taskList} from './today.mjs'
+import {labelTime} from './schedule.mjs'
+import {minutes} from './rescue.mjs'
 import {parseTask} from './quick.mjs'
 import {WorkspaceSearch,Backups} from './Tools'
 import './tools.css'
 import {AccountProvider,AccountButton,AccountPanel} from './Account'
+import './navigation.css'
 import {useAccount} from './accountState'
 
 const routines=['Morning','Afternoon','Evening']
@@ -91,9 +94,9 @@ function Workspace(){
   const habitKey='habits.'+now.toDateString()
   const [done,setDone]=useSaved(habitKey)
   const [period,changePeriod]=useState('day')
-  const [routine,changeRoutine]=useState('Do')
+  const [routine,changeRoutine]=useState('All')
   const [status,changeStatus]=useState('active')
-  const [view,changeView]=useState('Not Done Yet')
+  const [view,changeView]=useState('Open')
   const [project,select]=useState(null)
   useEffect(()=>{
     if(project!==null&&!projects.some(p=>p.id===project))select(null)
@@ -239,7 +242,7 @@ function Workspace(){
       if(habits.some(h=>h.name===title&&h.id!==item.id)) return alert('Choose a different habit name.')
 
       setHabits(upsert(habits,{name:title,id:record.id,routine:data.routine,icon:item.icon??habits.length%7}))
-      changeRoutine('Do')
+      changeRoutine('All')
     }
     if(kind==='Profile') setProfile(title)
     if(kind==='Goal') setGoals(upsert(goals,record))
@@ -251,12 +254,12 @@ function Workspace(){
     if(view==='Today') return t.date===today
     if(view==='Tomorrow') return t.date===iso(shift(now,1))
     if(view==='Priorities') return t.priority==='P1'
-    if(view==='quick capture') return !t.date
-    if(view==='Not Done Yet') return !t.done
+    if(view==='Inbox') return !t.date
+    if(view==='Open') return !t.done
     return true
   })
   const daily=habits.map(h=>({...h,done:done.includes(h.id)}))
-  const newTask=()=>edit('Task',{project:project??null,date:view==='quick capture'?'':view==='Tomorrow'?iso(shift(now,1)):today,priority:view==='Priorities'?'P1':'P2'})
+  const newTask=()=>edit('Task',{project:project??null,date:view==='Inbox'?'':view==='Tomorrow'?iso(shift(now,1)):today,priority:view==='Priorities'?'P1':'P2'})
   const journal=()=>edit('Journal',{date:today,period})
   const start=()=>edit('Journal',todaysEntry(journals,drafts,today)??{date:today,period:'day'})
   const {kind,item}=editor||{}
@@ -285,10 +288,11 @@ function Workspace(){
           setJournals(journals.filter(j=>j.id!==id))
           clearDraft(id)
         }}/>}
-      {page!=='today'&&page!=='journals'&&<header><h1>{pages[page][0]}</h1>
+      {page!=='today'&&page!=='journals'&&page!=='calendar'&&<header><h1>{pages[page][0]}</h1>
         <div className="day-actions">
-          {page==='workspace'&&<Button className="outline" onClick={start}><ArrowRight/>Start Your Day</Button>}
-          {!standalone&&<Button className="new quick-add" onClick={()=>edit('Task',{date:today,project})}><Plus/>Add task <kbd>Alt N</kbd></Button>}
+          {page==='goals'&&<Button className="mint" onClick={()=>edit('Goal')}><Plus/>Add goal</Button>}
+          {page==='workspace'&&<Button className="outline" onClick={start}><ArrowRight/>Start your day</Button>}
+          {!standalone&&<Button className={page==='tasks'?'new quick-add':'secondary quick-add'} onClick={page==='tasks'?newTask:()=>edit('Task',{date:today,project})}><Plus/>Add task <kbd>Alt N</kbd></Button>}
           {!standalone&&<Button className="rescue-trigger" onClick={rescue}><Zap/>Rescue My Day</Button>}
           {undo && <Button onClick={undo}>Undo plan</Button>}
         </div>
@@ -305,31 +309,34 @@ function Workspace(){
         requestDelete={task=>{confirmDelete(true);setEditor({kind:'Task',item:task,direct:true})}}/>}
       {!standalone&&<div className="columns">
         {page==='workspace'&&<aside>
-          <div className="clock">FOCUS
+          <div className="clock">Local time
             <div><b>{String(now.getHours()).padStart(2,'0')}</b>:<b>{String(now.getMinutes()).padStart(2,'0')}</b></div>
             <span>{now.toLocaleDateString('en-US',{weekday:'long'})} | {labelDate(now)}</span>
           </div>
-          <Panel title="Overview" icon={CircleUser} add={start}>
+          <Panel title="Overview" icon={CircleUser} add={start} addLabel="Journal">
             <article className="profile">
               <div><img src={portrait} alt=""/></div>
               <Button onClick={()=>edit('Profile',{title:profile})}><CircleUser/>{profile}<Pencil/></Button>
               <p>{labelDate(now)}</p>
               <em>Habits</em>
+              {!daily.length&&<Add onClick={()=>edit('Habit')}>Add habit</Add>}
               {daily.map(h=>{const Icon=symbols[h.icon];return <Button key={h.id} onClick={()=>check(h.id)} className={h.done?'finished':''}><Icon color={palette[h.icon]}/>{h.name}</Button>})}
               <em>Tasks</em>
               {pending.slice(0,5).map(t=><Button key={t.id} onClick={()=>edit('Task',t)}><Check/>{t.title}</Button>)}
               {!pending.length&&'No open tasks'}
-              <em>Progress</em>
-              <div className="meters"><Meter rows={daily}/><Meter rows={tasks} color="#4388be"/></div>
+              {!!(daily.length||tasks.length)&&<div className="profile-progress">
+                {!!daily.length&&<><em>Habit progress</em><Meter rows={daily} color="var(--mint)"/></>}
+                {!!tasks.length&&<><em>Task progress</em><Meter rows={tasks} color="#7dbbea"/></>}
+              </div>}
             </article>
-            <a href="#journals">Open journals <ArrowRight/></a>
+            <a href="#journals">Open journal <ArrowRight/></a>
           </Panel>
           <Panel title="Areas" icon={Layers} tools={false}>
             {groups.map(([name,Icon,color,pages])=><details key={name} open>
               <summary><Icon color={color}/>{name} <small>{pages.length}</small></summary>
               {pages.map(page=><a key={page} onClick={()=>{if(page==='Mission Control'){changeView('Board');select(null)}}} href={links[page]||'#'+page.toLowerCase()}><Icon color={color}/>{page}</a>)}
               {notes.filter(n=>n.area===name).map(n=><Button key={n.id} onClick={()=>edit('Note',n)}><Notebook/>{n.title}</Button>)}
-              <Add onClick={()=>edit('Note',{area:name})}/>
+              <Add onClick={()=>edit('Note',{area:name})}>Add note</Add>
             </details>)}
           </Panel>
           <Panel title="Notes" icon={Zap} tools={false}>
@@ -338,14 +345,14 @@ function Workspace(){
           </Panel>
         </aside>}
         <div className="stack">
-          {page==='workspace'&&<Panel title="Journals" icon={Hourglass} tabs={periods.map(p=>[p,Triangle])} tab={period} change={changePeriod} add={journal}>
+          {page==='workspace'&&<Panel title="Journals" addLabel="New journal" icon={BookOpen} tabs={periods.map(p=>[p])} tab={period} change={changePeriod} add={journal}>
             {filter=><div className="gallery">{filter(journals.filter(j=>j.period===period)).map(j=>
               <Button className="journal" key={j.id} onClick={()=>edit('Journal',j)}>
                 <span className={'cover art'+(j.cover??0)}/><b><CalendarDays color={['#e4b450','#e2914d','#dc6358'][j.cover??0]}/>{entryTitle(j)}<Pencil className="hint"/></b>
                 <Meter rows={j.date===today?daily:habitHistory(j.date,habits)}/><Meter rows={tasks.filter(t=>t.date===j.date)} color="#4281a7"/>
-              </Button>)}<Add onClick={journal}/></div>}
+              </Button>)}<Add onClick={journal}>Add entry</Add></div>}
           </Panel>}
-          {(page==='workspace'||page==='habits')&&<Panel title="Habits" icon={Gamepad2} tabs={[[ 'Do',Gamepad2],['To-do',Square],['Completed',SquareCheck],['All',List]]} tab={routine} change={changeRoutine} add={()=>edit('Habit')}>
+          {(page==='workspace'||page==='habits')&&<Panel title="Habits" addLabel="New habit" icon={Repeat2} tabs={[['All',List],['To-do',Square],['Completed',SquareCheck]]} tab={routine} change={changeRoutine} add={()=>edit('Habit')}>
             {filter=><>{filter(daily.filter(h=>routine==='To-do'?!h.done:routine==='Completed'?h.done:true)).map(h=>{
               const Icon=symbols[h.icon], Time=[Sunrise,Sun,Moon][routines.indexOf(h.routine)]
               return <div className="record" key={h.id}>
@@ -353,9 +360,9 @@ function Workspace(){
                 <small><Time color="#edbc70"/>{h.routine} Routine</small>
                 <Button className="done" aria-pressed={h.done} onClick={()=>check(h.id)}>{h.done?'Undo':'Done'}</Button>
               </div>
-            })}<Add onClick={()=>edit('Habit')}/></>}
+            })}<Add onClick={()=>edit('Habit')}>Add habit</Add></>}
           </Panel>}
-          {(page==='workspace'||page==='projects')&&<Panel title="Projects" icon={Folder} tabs={[[ 'active',FolderOpen],['upcoming',ArrowRight],['later',History]]} tab={status} change={changeStatus} add={()=>edit('Project',{status})}>
+          {(page==='workspace'||page==='projects')&&<Panel title="Projects" addLabel="New project" icon={Folder} tabs={[[ 'active',FolderOpen],['upcoming',ArrowRight],['later',History]]} tab={status} change={changeStatus} add={()=>edit('Project',{status})}>
             {filter=><div className="gallery">{filter(projects.filter(p=>p.status===status)).map(p=>{
               const i=p.id
               return <article className="project" key={p.id}>
@@ -363,19 +370,19 @@ function Workspace(){
                 <Button title="Edit project" onClick={()=>edit('Project',p)}><Pencil/></Button>
                 <Milestones project={p} save={next=>setProjects(upsert(projects,next))}/>
                 <Meter rows={tasks.filter(t=>t.project===i)} color="#4281a7"/>
-              </article>})}<Add onClick={()=>edit('Project',{status})}/></div>}
+              </article>})}<Add onClick={()=>edit('Project',{status})}>Add project</Add></div>}
           </Panel>}
-          {(page==='workspace'||page==='tasks')&&<Panel title="Tasks" icon={CircleCheck} tabs={[['Board',Columns3],['Today',CalendarCheck],['Tomorrow',ArrowRightCircle],['Priorities',Flame],['quick capture',Download],['Not Done Yet',AlertCircle],['All',List]]} tab={view} change={changeView} add={newTask}>
+          {(page==='workspace'||page==='tasks')&&<Panel title="Tasks" addLabel="New task" icon={CircleCheck} tabs={[['Board',Columns3],['Today',CalendarCheck],['Tomorrow',ArrowRightCircle],['Priorities',Flame],['Inbox',Download],['Open',AlertCircle],['All',List]]} tab={view} change={changeView} add={page==='workspace'?newTask:null}>
             {filter=><>{project!==null&&<Button onClick={()=>select(null)}>{projects.find(p=>p.id===project)?.name}<X/></Button>}
               {view==='Board'?<Board rows={filter(visible)} tasks={tasks} projects={projects} edit={edit} move={move} add={newTask}/>:<>
               {filter(visible).map(t=><div className="record task" key={t.id}>
-                <Button className={t.done?'finished':''} onClick={()=>edit('Task',t)}><Check/>{t.title}<Pencil className="hint"/></Button>
+                <Button className={t.done?'finished':''} onClick={()=>edit('Task',t)}>{t.title}<Pencil className="hint"/></Button>
                 {!!blockers(t,tasks).length&&<small className="waiting">Blocked</small>}
                 {!!t.subtasks?.length&&<small>{t.subtasks.filter(s=>s.done).length}/{t.subtasks.length}</small>}
                 <span><Folder/>{projects.find(p=>p.id===t.project)?.name || 'No project'}</span>
-                <time>{t.time&&t.time+' · '}{t.duration||30}m</time><Priority task={t} change={prioritize}/>
+                <time>{t.time&&labelTime(minutes(t.time))+' · '}{t.duration||30}m</time><Priority task={t} change={prioritize}/>
                 <input aria-label={'Complete '+t.title} type="checkbox" checked={t.done} onChange={()=>toggle(t)}/>
-              </div>)}<Add onClick={newTask}/></>}</>}
+              </div>)}<Add onClick={newTask}>Add task</Add></>}</>}
           </Panel>}
           {page==='workspace'&&<Calendar records={records} projects={projects} edit={edit} toggle={toggle} now={now}
             requestDelete={task=>{confirmDelete(true);setEditor({kind:'Task',item:task,direct:true})}}/>}

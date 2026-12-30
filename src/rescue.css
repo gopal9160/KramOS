@@ -2,8 +2,8 @@
   display:flex;align-items:center;gap:10px
 }
 .day-actions {flex-wrap:wrap}
-.rescue-trigger {background:#204838;color:#9de3c4;border:1px solid #32654f;padding:5px 10px}
-.rescue-trigger:hover {background:#285944}
+.rescue-trigger {color:var(--mint);background:var(--selected);font-size:13px;gap:8px;padding:8px 12px;border-radius:8px;min-height:36px}
+.rescue-trigger:hover {background:#304c40}
 .rescue {width:min(510px,94vw);padding:24px;font-size:14px;max-height:90dvh}
 .rescue h3 {font-size:21px;margin:0 0 8px;letter-spacing:-.035em}
 .rescue-presets{display:flex;gap:5px;margin:16px 0 2px;background:#181a19;padding:4px;border-radius:10px}

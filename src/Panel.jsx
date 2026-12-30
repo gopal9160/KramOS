@@ -1,8 +1,8 @@
 import {Card,Button,Chip} from './ui'
 import React, { useState } from 'react'
-import { ArrowUpDown, Search, Maximize2, Minimize2, ChevronDown, Plus, SlidersHorizontal } from 'lucide-react'
+import { ArrowUpDown, Search, Maximize2, Minimize2, Plus, SlidersHorizontal } from 'lucide-react'
 
-export default function Panel({title, icon: Icon, tabs=[], tab, change, add, children, action, tools=true}) {
+export default function Panel({title, icon: Icon, tabs=[], tab, change, add, addLabel, children, action, tools=true}) {
   const [query, search] = useState('')
   const [reverse, sort] = useState(false)
   const [finding, find] = useState(false)
@@ -19,7 +19,7 @@ export default function Panel({title, icon: Icon, tabs=[], tab, change, add, chi
     <div className="inside">
       {tools && <div className="toolbar">
         <div className="tabs">{tabs.map(([name,Symbol])=>
-          <Chip key={name} aria-pressed={tab===name} onClick={()=>change?.(name)}><Symbol/>{name}</Chip>)}</div>
+          <Chip key={name} aria-pressed={tab===name} onClick={()=>change?.(name)}>{Symbol&&<Symbol/>}{name[0].toUpperCase()+name.slice(1)}</Chip>)}</div>
         {action}
         <div className="tools">
           {typeof children==='function' && <>
@@ -28,17 +28,17 @@ export default function Panel({title, icon: Icon, tabs=[], tab, change, add, chi
           </>}
           <Button title={full?'Restore':'Expand'} onClick={()=>expand(!full)}>{full?<Minimize2/>:<Maximize2/>}</Button>
           <Button title="Compact spacing" aria-pressed={compact} onClick={()=>dense(!compact)}><SlidersHorizontal/></Button>
-          {add && <Button className="new" onClick={()=>add()} aria-label={'New '+title}>New <ChevronDown/></Button>}
+          {add && <Button className="new" onClick={()=>add()}><Plus/>{addLabel}</Button>}
         </div>
       </div>}
-      {finding && <input autoFocus placeholder={'Search '+title} value={query} onChange={e=>search(e.target.value)}/>}
+      {finding && <input autoFocus type="search" aria-label={'Search '+title} placeholder={'Search '+title.toLowerCase()} value={query} onChange={e=>search(e.target.value)}/>}
       {typeof children==='function'?children(filter):children}
     </div>
   </Card>
 }
 
-export function Add({onClick}) {
-  return <Button className="add" onClick={onClick}><Plus/>New page</Button>
+export function Add({onClick,children}) {
+  return <Button className="add" onClick={onClick}><Plus/>{children}</Button>
 }
 
 export function Meter({rows, color}) {
