@@ -51,8 +51,9 @@ The API uses an HttpOnly session cookie and checks the active session on each sy
 ### Google sign-in
 
 1. Configure the KramOS consent screen and a **Web application** OAuth client in [Google Auth Platform](https://console.cloud.google.com/auth/clients).
-2. Add `https://kramos.vercel.app` under **Authorized JavaScript origins**. The button uses the popup flow. No redirect URL or Google client secret is required.
-3. Set the public web client ID as `GOOGLE_CLIENT_ID` in the Vercel production environment and redeploy. Without it, only email sign-in is shown.
+2. Add `https://kramos.vercel.app` under **Authorized JavaScript origins**. Set the public client ID as `GOOGLE_CLIENT_ID` for the inline button. KramOS uses this button when a session needs renewal with unsaved work in memory.
+3. Configure the server web client described below for same-tab sign-in. The sign-in request uses only OpenID and email. It has a separate browser challenge and never grants Calendar access. KramOS checks the signed identity and opens the original workspace. Deploy after updating settings.
+4. Without the server client, sign-in uses the inline button. Without either Google client, use the email code.
 
 Google sign-in accepts verified Gmail and Google Workspace accounts. For a Google account backed by an external email provider, use an email code. Google sessions last up to 30 days and can be revoked with **Sign out**. Sign in once with each method using the same email to confirm that both show the same workspace.
 

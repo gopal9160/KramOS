@@ -22,6 +22,42 @@ export async function verifyGoogle(credential,clientId,nonce){
   }catch{return null}
 }
 
+// Use the registered web callback for sign-in without loading a third-party
+// frame. The Calendar grant and its stored refresh token are never used here.
+export function googleRedirect({origin,clientId,secret,fetcher=fetch}){
+  if(!clientId||!secret)return null
+  const redirectUri=origin+'/api/cloud'
+  return {
+    start(){
+      const state='signin.'+randomToken(),verifier=randomToken(),nonce=randomToken()
+      const params=new URLSearchParams({
+        client_id:clientId,redirect_uri:redirectUri,response_type:'code',scope:'openid email',
+        prompt:'select_account',state,nonce,code_challenge:createHash('sha256').update(verifier).digest('base64url'),
+        code_challenge_method:'S256'
+      })
+      return {url:'https://accounts.google.com/o/oauth2/v2/auth?'+params,
+        cookie:[state,verifier,nonce,Date.now()+600000].join('~')}
+    },
+    async finish(cookie,params,verify=verifyGoogle){
+      const [state,verifier,nonce,expires]=(cookie||'').split('~')
+      if(!verifier||!nonce||!(Number(expires)>Date.now())||state!==params.get('state'))return {error:'expired'}
+      if(params.get('error')==='access_denied')return {error:'cancelled'}
+      if(params.has('error')||!params.get('code'))return {error:'failed'}
+      const response=await fetcher('https://oauth2.googleapis.com/token',{
+        method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
+        body:new URLSearchParams({
+          client_id:clientId,client_secret:secret,redirect_uri:redirectUri,
+          code:params.get('code'),code_verifier:verifier,grant_type:'authorization_code'
+        })
+      })
+      if(!response.ok)return {error:'failed'}
+      const {id_token}=await response.json()
+      const identity=await verify(id_token,clientId,nonce)
+      return identity?{identity}:{error:'identity'}
+    }
+  }
+}
+
 export function googleAccounts(query){
   let setup
   async function prepare(){

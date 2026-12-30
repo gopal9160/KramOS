@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {PGlite} from '@electric-sql/pglite'
 import {database} from './server/workspaces.mjs'
 import {cloudHandler} from './server/cloud.mjs'
-import {googleAccounts} from './server/google.mjs'
+import {googleAccounts,googleRedirect} from './server/google.mjs'
 
 // Simulate both identity providers. Use the production handler, a real
 // embedded PostgreSQL engine and two unrelated browser storage contexts.
@@ -42,11 +42,14 @@ const calendar={
     return {status:'disconnected'}
   }
 }
-const cloud=cloudHandler({origin,workspace,auth,authUrl:'https://invalid.example',google,
+const cloudConfig={origin,workspace,auth,authUrl:'https://invalid.example',google,
   calendar,
   googleClientId:'test',verify:async(credential,clientId,nonce)=>
-    credential==='test-'+nonce&&clientId==='test'?{subject:'google-test',email:'owner@example.invalid'}:null})
-async function device(width){
+    credential==='test-'+nonce&&clientId==='test'?{subject:'google-test',email:'owner@example.invalid'}:null}
+const cloud=cloudHandler(cloudConfig)
+const direct=cloudHandler({...cloudConfig,redirect:googleRedirect({origin,clientId:'test',secret:'example',
+  fetcher:async(url,{body})=>Response.json({id_token:body.get('code')})})})
+async function device(width,sameTab=false){
   const p=await browser.newPage({viewport:{width,height:850},reducedMotion:'reduce'})
   p.on('pageerror',e=>errors.push(e.message))
   p.setDefaultTimeout(25000)
@@ -63,11 +66,22 @@ async function device(width){
       }
     }}}`
   }))
-  await p.route('**/api/cloud',async route=>{
+  if(sameTab){
+    await p.route('https://accounts.google.com/gsi/**',route=>route.abort())
+    await p.route('https://accounts.google.com/o/oauth2/v2/auth?*',route=>{
+      const params=new URL(route.request().url()).searchParams
+      const callback=origin+'/api/cloud?state='+params.get('state')
+      return route.fulfill({contentType:'text/html',body:
+        '<a href="'+callback+'&error=access_denied">Cancel test login</a>'+
+        '<a href="'+callback+'&code=test-'+params.get('nonce')+'">Approve test login</a>'})
+    })
+  }
+  await p.route('**/api/cloud*',async route=>{
     const req=route.request()
     const requestHeaders=await req.allHeaders()
     requestHeaders.cookie=(requestHeaders.cookie||'').replace('neon-auth.session_token=',token+'=').replaceAll('kramos-','__Host-kramos-')
-    const response=await cloud(new Request(req.url(),{method:req.method(),headers:requestHeaders,body:req.postData()}))
+    const handler=sameTab?direct:cloud
+    const response=await handler(new Request(req.url(),{method:req.method(),headers:requestHeaders,body:req.postData()}))
     const heads=Object.fromEntries(response.headers)
     delete heads['set-cookie']
     for(const cookie of response.headers.getSetCookie()){
@@ -120,6 +134,30 @@ try{
   await b.waitForSelector('.account-button:has-text("Synced")')
   await a.evaluate(()=>window.dispatchEvent(new Event('focus')))
   await a.waitForFunction(()=>document.querySelector('.rank')?.value==='P1')
+  // A clean device with third-party sign-in scripts blocked can still log in
+  // without popups, cancel, retry, and return to the selected page.
+  const c=await device(360,true)
+  await c.goto(origin+'/#calendar')
+  await c.click('button:has-text("Connect Google Calendar")')
+  const directButton=c.getByRole('button',{name:'Sign in with Google',exact:true})
+  await directButton.waitFor()
+  await c.waitForFunction(()=>document.querySelector('.google-direct img')?.naturalWidth>0)
+  assert(await c.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await directButton.click()
+  await c.click('a:has-text("Cancel test login")')
+  await c.waitForSelector('.cloud-form [role=alert]:has-text("cancelled")')
+  assert.equal(c.url(),origin+'/#calendar')
+  await directButton.click()
+  await c.click('a:has-text("Approve test login")')
+  await c.waitForSelector('.account-button:has-text("Synced")')
+  assert.equal(c.url(),origin+'/#calendar')
+  await c.reload()
+  await c.waitForSelector('.account-button:has-text("Synced")')
+  await c.goto(origin+'/#today')
+  assert.equal(await c.getByLabel('Priority of Plan release').inputValue(),'P1')
+  assert.equal(c.context().pages().length,1)
+  await c.close()
+  console.log('Google same-tab sign-in, blocked external script, cancellation, retry, session and page restoration passed')
   const local=new Date()
   local.setHours(10,0,0,0)
   const date=[local.getFullYear(),local.getMonth()+1,local.getDate()].map(v=>String(v).padStart(2,'0')).join('-')

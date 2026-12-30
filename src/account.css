@@ -11,7 +11,13 @@
 .cloud-form button{min-height:40px;justify-content:center}
 .cloud-form button:disabled{opacity:.6;cursor:wait}
 .cloud-form{grid-template-columns:minmax(0,1fr)}
-.google-login:not(.ready){position:absolute;width:calc(100% - 48px);visibility:hidden}
+.google-login{position:relative;min-width:0}
+.google-placeholder{position:absolute;inset:0 0 auto;visibility:hidden}
+.google-login [role=status]{color:var(--secondary)}
+.google-login [role=alert] button{color:var(--mint);padding:0 4px}
+.cloud-form .google-direct{display:flex;align-items:center;gap:10px;width:100%;border:1px solid #747775;background:#fff;color:#1f1f1f;border-radius:6px;padding:9px 12px;font-size:14px;font-weight:500;line-height:20px}
+.cloud-form .google-direct:hover{background:#eef3fa}
+.google-direct img{flex:none}
 .google-login span{display:flex;align-items:center;gap:12px;margin-top:16px;font-size:12px;color:var(--muted)}
 .google-login span::before,.google-login span::after{content:'';height:1px;flex:1;background:var(--border)}
 .guest-import{border-block:1px solid var(--border);padding-block:16px}

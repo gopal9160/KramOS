@@ -5,17 +5,19 @@ import {lifetime,randomToken,verifyGoogle} from './google.mjs'
 const googleCookie='__Host-kramos-google'
 const challengeCookie='__Host-kramos-nonce'
 const calendarCookie='__Host-kramos-calendar'
+const loginCookie='__Host-kramos-login'
 
-export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,google,googleClientId,calendar,verify=verifyGoogle}){
+export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,google,googleClientId,calendar,redirect,verify=verifyGoogle}){
   return async function handle(request){
     const headers=new Headers({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
     const respond=(data,status=200)=>Response.json(data,{status,headers})
     const params=new URL(request.url).searchParams
-    const callback=request.method==='GET'&&calendar&&params.has('state')
+    const loginReturn=request.method==='GET'&&params.get('state')?.startsWith('signin.')
+    const callback=loginReturn||(request.method==='GET'&&calendar&&params.has('state'))
     if(!callback&&request.method!=='POST')return respond({},405)
     if(!callback&&(request.headers.get('origin')!==origin||request.headers.get('content-type')!=='application/json'))return respond({},403)
     if(!authUrl||!workspace)return respond({},503)
-    const raw=callback?'{"action":"calendar-return"}':await request.text()
+    const raw=callback?'{}':await request.text()
     if(Buffer.byteLength(raw)>maxSyncBytes)return respond({},413)
     let input
     try{input=JSON.parse(raw)}catch{return respond({},400)}
@@ -26,10 +28,18 @@ export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,go
     const sessionCookie=cookies.find(c=>c.startsWith(tokenName+'='))
     const googleToken=cookie(googleCookie)
     function back(status){
-      setCookie(calendarCookie)
+      setCookie(loginReturn?loginCookie:calendarCookie)
       headers.set('Referrer-Policy','no-referrer')
-      headers.set('Location',origin+'/?calendar='+encodeURIComponent(status)+'#calendar')
+      headers.set('Location',origin+(loginReturn?'/?login='+encodeURIComponent(status):'/?calendar='+encodeURIComponent(status)+'#calendar'))
       return new Response(null,{status:303,headers})
+    }
+    async function signIn(identity,expectedAccount){
+      const token=await google.signIn(identity,expectedAccount)
+      if(!token)return false
+      if(googleToken)await google.revoke(googleToken)
+      if(sessionCookie)setCookie(tokenName)
+      setCookie(googleCookie,token,lifetime)
+      return true
     }
     const denied=()=>callback?back('invalid'):respond({},401)
     async function upstream(path,body){
@@ -47,7 +57,20 @@ export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,go
       return response
     }
     try{
+      if(loginReturn){
+        if(!redirect||!google)return back('failed')
+        const result=await redirect.finish(cookie(loginCookie),params,verify)
+        if(result.error)return back(result.error)
+        return back(await signIn(result.identity)?'success':'conflict')
+      }
+      if(action==='google-start'){
+        if(!redirect||!google)return respond({},503)
+        const {url,cookie}=redirect.start()
+        setCookie(loginCookie,cookie,600)
+        return respond({url})
+      }
       if(action==='google-options'){
+        if(input.preferRedirect&&google&&redirect)return respond({enabled:true,redirect:true})
         if(!google||!googleClientId)return respond({enabled:false})
         const nonce=randomToken()
         setCookie(challengeCookie,nonce,600)
@@ -60,11 +83,7 @@ export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,go
         if(!nonce)return respond({},401)
         const identity=await verify(input.credential,googleClientId,nonce)
         if(!identity)return respond({},401)
-        const token=await google.signIn(identity,account)
-        if(!token)return respond({},409)
-        if(googleToken)await google.revoke(googleToken)
-        if(sessionCookie)setCookie(tokenName)
-        setCookie(googleCookie,token,lifetime)
+        if(!await signIn(identity,account))return respond({},409)
         return respond({ok:true})
       }
       if(action==='send'||action==='verify'){

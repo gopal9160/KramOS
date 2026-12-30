@@ -10,6 +10,27 @@ import {download} from './Tools'
 import './account.css'
 
 const sessionHint='kramos.account'
+const returnPage='kramos.signin.page'
+const loginMessages={
+  cancelled:'Google sign-in was cancelled. You can try again or use an email code.',
+  expired:'This sign-in request expired. Start again and finish in the same tab.',
+  identity:'Google could not verify this address. Use a Gmail or Google Workspace account, or sign in by email.',
+  conflict:'Use the Google account linked to this workspace or sign in by email.',
+  failed:'Google sign-in didn’t finish. Try again or use an email code.',
+  unavailable:'Google sign-in is unavailable right now. Try again or use an email code.'
+}
+
+function readLoginReturn(){
+  const url=new URL(location.href)
+  const result=url.searchParams.get('login')
+  if(!result)return ''
+  const page=sessionStorage.getItem(returnPage)
+  sessionStorage.removeItem(returnPage)
+  url.searchParams.delete('login')
+  if(page&&/^#[a-z]+$/.test(page))url.hash=page
+  history.replaceState(history.state,'',url)
+  return result
+}
 
 function browserData(){
   try{return validateWorkspace(snapshot(localStorage))}
@@ -23,9 +44,11 @@ export async function call(action,values={}){
   return response.json()
 }
 
+const returned=readLoginReturn()
+
 export function AccountProvider({children}){
-  const [loading,load]=useState(()=>!!localStorage.getItem(sessionHint))
-  const [account,set]=useState(null)
+  const [loading,load]=useState(()=>returned==='success'||!!localStorage.getItem(sessionHint))
+  const [account,set]=useState(()=>Object.hasOwn(loginMessages,returned)?{prompt:true,loginError:loginMessages[returned]}:null)
   const [status,update]=useState('')
   const [failed,fail]=useState(false)
   useEffect(()=>{
@@ -39,10 +62,11 @@ export function AccountProvider({children}){
       location.reload()
     }
     async function open(){
-      if(!localStorage.getItem(sessionHint))return
+      if(!localStorage.getItem(sessionHint)&&returned!=='success')return
       try{
         const {user,...initial}=await call('open')
         if(stopped)return
+        if(returned==='success')localStorage.setItem(sessionHint,crypto.randomUUID())
         sync=new WorkspaceSync({initial,
           editing:()=>!!document.querySelector('dialog[open]:not([inert]),.notebook:not([inert])'),
           request:(revision,data)=>call('sync',{account:user.id,revision,data}),
@@ -64,6 +88,7 @@ export function AccountProvider({children}){
         if(stopped)return
         if(error.status===401){
           localStorage.removeItem(sessionHint)
+          if(returned==='success')set({prompt:true,loginError:'Your browser didn’t keep the sign-in cookie. Allow cookies for KramOS and try again.'})
           load(false)
         }else fail(true)
       }
@@ -87,7 +112,10 @@ export function AccountProvider({children}){
   if(loading)return <div className="opening" role="status">
     <Cloud/><h2>{failed?'Couldn’t open your account':'Opening your workspace…'}</h2>
     {failed&&<><p>Check your connection. Your cloud workspace hasn’t been replaced.</p>
-      <Button className="mint" onClick={()=>location.reload()}>Retry</Button></>}
+      <Button className="mint" onClick={()=>{
+        if(returned==='success')localStorage.setItem(sessionHint,crypto.randomUUID())
+        location.reload()
+      }}>Retry</Button></>}
   </div>
   return <Account.Provider value={{...account,status}}>{children}</Account.Provider>
 }
@@ -107,23 +135,34 @@ function loadGoogle(){
     const script=document.createElement('script')
     script.src='https://accounts.google.com/gsi/client'
     script.async=true
-    script.onload=()=>resolve(window.google.accounts.id)
-    script.onerror=()=>{googleScript=null;script.remove();reject(Error('Google unavailable'))}
+    const fail=()=>{clearTimeout(timer);googleScript=null;script.remove();reject(Error('Google unavailable'))}
+    const timer=setTimeout(fail,10000)
+    script.onload=()=>{
+      if(!window.google?.accounts?.id)return fail()
+      clearTimeout(timer)
+      resolve(window.google.accounts.id)
+    }
+    script.onerror=fail
     document.head.append(script)
   })
   return googleScript
 }
 
-function GoogleButton({login}){
+function GoogleButton({login,reauth}){
   const element=useRef(null)
   const latest=useRef(login)
   latest.current=login
-  const [visible,show]=useState(false)
+  const [mode,show]=useState('loading')
+  const [retry,attempt]=useState(0)
   useEffect(()=>{
     let active=true
+    show('loading')
     async function setup(){
-      const config=await call('google-options')
-      if(!active||!config.enabled)return
+      // Reauthentication must keep unsaved work in memory, so it stays inline.
+      const config=await call('google-options',{preferRedirect:!reauth})
+      if(!active)return
+      if(!config.enabled)return show('disabled')
+      if(config.redirect)return show('redirect')
       const id=await loadGoogle()
       if(!active)return
       id.initialize({client_id:config.clientId,nonce:config.nonce,auto_select:false,
@@ -131,38 +170,58 @@ function GoogleButton({login}){
       const target=element.current
       id.renderButton(target,{theme:'outline',type:'standard',size:'large',text:'signin_with',
         shape:'rectangular',width:Math.min(400,Math.floor(target.clientWidth))})
-      show(true)
+      show('inline')
     }
-    setup().catch(()=>show(false))
+    setup().catch(()=>{if(active)show('error')})
     return ()=>{active=false}
-  },[])
-  return <div className={'google-login'+(visible?' ready':'')}>
-    <div ref={element}/>
-    {visible&&<span>or use email</span>}
+  },[retry,reauth])
+  if(mode==='disabled')return null
+  return <div className="google-login">
+    <div className={mode==='inline'?'':'google-placeholder'} ref={element}/>
+    {mode==='loading'&&<div role="status">Loading Google sign-in…</div>}
+    {mode==='error'&&<div role="alert">Google sign-in couldn’t load. <Button type="button" onClick={()=>attempt(n=>n+1)}>Retry Google</Button></div>}
+    {mode==='redirect'&&<Button type="button" className="google-direct" onClick={()=>login()}>
+      <img src="/google-g.png" width="20" height="20" alt=""/>Sign in with Google
+    </Button>}
+    {(mode==='inline'||mode==='redirect')&&<span>or use email</span>}
   </div>
 }
 
-function SignIn({user,sync}){
+function SignIn({user,sync,loginError}){
   const [address,set]=useState(user?.email||'')
   const [sent,send]=useState(false)
   const [busy,wait]=useState(false)
-  const [message,report]=useState('')
+  const [message,report]=useState(loginError||'')
+  useEffect(()=>{
+    const restore=e=>{if(e.persisted)wait(false)}
+    window.addEventListener('pageshow',restore)
+    return ()=>window.removeEventListener('pageshow',restore)
+  },[])
   function finish(){
     localStorage.setItem(sessionHint,crypto.randomUUID())
     if(user)return sync.flush(true)
     location.reload()
   }
   async function login(credential){
-    if(busy||!credential)return
+    if(busy)return
     wait(true)
     report('')
+    let leaving=false
     try{
+      if(!credential&&!user){
+        const {url}=await call('google-start')
+        if(!url||new URL(url).origin!=='https://accounts.google.com')throw Error()
+        sessionStorage.setItem(returnPage,location.hash)
+        location.assign(url)
+        leaving=true
+        return
+      }
+      if(!credential)throw Error()
       await call('google',{credential,account:user?.id})
       await finish()
     }catch(error){
-      report(error.status===409?'Use the Google account linked to this workspace or sign in by email.':
-        'Google sign-in didn’t finish. Try again with Gmail or Google Workspace, or use an email code.')
-    }finally{wait(false)}
+      report(error.status===409?loginMessages.conflict:loginMessages.failed)
+    }finally{if(!leaving)wait(false)}
   }
   async function submit(e){
     e.preventDefault()
@@ -186,7 +245,7 @@ function SignIn({user,sync}){
   }
   return <form className="cloud-form" onSubmit={submit}>
     <p>{sent?'Enter the one-time code sent to '+address+'.':'Use the same email on every device to open your workspace.'}</p>
-    {!sent&&!busy&&<GoogleButton login={login}/>}
+    {!sent&&!busy&&<GoogleButton login={login} reauth={!!user}/>}
     {sent?<label>Verification code<input key="otp" autoFocus name="otp" required autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{4,10}" maxLength={10}/></label>:
       <label>Email<input key="email" type="email" autoFocus required autoComplete="email" maxLength={254} readOnly={!!user} value={address} onChange={e=>set(e.target.value)}/></label>}
     {message&&<p role="alert">{message}</p>}
@@ -196,10 +255,10 @@ function SignIn({user,sync}){
 }
 
 export function AccountPanel({close}){
-  const {sync,user,status}=useAccount()
+  const {sync,user,status,loginError}=useAccount()
   const [error,report]=useState('')
   const [busy,wait]=useState(false)
-  if(!user)return <SignIn/>
+  if(!user)return <SignIn loginError={loginError}/>
   const guest=browserData()
   async function logout(){
     wait(true)

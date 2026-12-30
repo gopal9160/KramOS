@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {PGlite} from '@electric-sql/pglite'
-import {googleAccounts,verifyGoogle} from '../server/google.mjs'
+import {googleAccounts,googleRedirect,verifyGoogle} from '../server/google.mjs'
+import {createHash} from 'node:crypto'
 import {cloudHandler} from '../server/cloud.mjs'
 
 test('Google login reuses an existing verified account, isolates subjects and revokes sessions',async()=>{
@@ -63,4 +64,55 @@ test('verified sign-in issues only an HTTP-only cookie and binds sync to the ser
   assert.equal((await post({action:'sync',account:'someone-else',revision:0},session)).status,401)
   assert.equal((await post({action:'open'},session)).status,200)
   assert.equal(await verifyGoogle('invalid','app',nonce),null)
+})
+
+test('same-tab Google sign-in checks the browser challenge, exchanges the code and stays separate from Calendar',async()=>{
+  const origin='https://kramos.vercel.app',endpoint=origin+'/api/cloud'
+  const calls=[]
+  const redirect=googleRedirect({origin,clientId:'web',secret:'test-secret',fetcher:async(url,options)=>{
+    calls.push({url,options})
+    return Response.json({id_token:'verified-token',access_token:'never-persist'})
+  }})
+  let checked
+  const handle=cloudHandler({origin,authUrl:origin,workspace:async()=>({}),redirect,
+    google:{signIn:async who=>who.subject==='owner'?'signed-in':null},
+    verify:async(token,client,nonce)=>{checked={token,client,nonce};return {subject:'owner'}},
+    calendar:{finish:async()=>{throw Error('Calendar should not receive sign-ins')}}})
+  const post=(action,source=origin)=>handle(new Request(endpoint,{method:'POST',
+    headers:{origin:source,'content-type':'application/json'},body:JSON.stringify({action,preferRedirect:true})}))
+  assert.equal((await post('google-start','https://other.invalid')).status,403)
+  assert.deepEqual(await (await post('google-options')).json(),{enabled:true,redirect:true})
+  const start=await post('google-start')
+  const raw=start.headers.get('set-cookie')
+  assert.match(raw,/^__Host-kramos-login=.*Secure; HttpOnly; SameSite=Lax; Max-Age=600/)
+  const cookie=raw.split(';')[0]
+  const url=new URL((await start.json()).url)
+  const p=url.searchParams
+  assert.equal(url.origin,'https://accounts.google.com')
+  assert.equal(p.get('scope'),'openid email')
+  assert.equal(p.get('redirect_uri'),endpoint)
+  assert.equal(p.get('code_challenge_method'),'S256')
+  assert(!url.href.includes('test-secret'))
+  const state=p.get('state')
+  const back=(value=cookie,s=state,query='code=sample')=>handle(new Request(endpoint+'?state='+s+'&'+query,{headers:{cookie:value}}))
+  const result=r=>new URL(r.headers.get('location')).searchParams.get('login')
+  assert.equal(result(await back('')),'expired')
+  assert.equal(result(await back(cookie,'signin.wrong')),'expired')
+  assert.equal(result(await back(cookie.replace(/~\d+$/,'~1'))),'expired')
+  assert.equal(result(await back(cookie,state,'error=access_denied')),'cancelled')
+  assert.equal(calls.length,0)
+  const response=await back()
+  assert.equal(response.status,303)
+  assert.equal(response.headers.get('location'),origin+'/?login=success')
+  assert.equal(response.headers.get('referrer-policy'),'no-referrer')
+  const cookies=response.headers.getSetCookie()
+  assert(cookies.some(c=>c.startsWith('__Host-kramos-google=signed-in;')))
+  assert(cookies.some(c=>c.startsWith('__Host-kramos-login=;')&&c.includes('Max-Age=0')))
+  assert(!cookies.some(c=>c.includes('calendar')||c.includes('verified-token')||c.includes('never-persist')))
+  assert.deepEqual(checked,{token:'verified-token',client:'web',nonce:p.get('nonce')})
+  assert.equal(calls[0].url,'https://oauth2.googleapis.com/token')
+  const {body}=calls[0].options
+  assert.equal(body.get('code'),'sample')
+  assert.equal(body.get('redirect_uri'),endpoint)
+  assert.equal(createHash('sha256').update(body.get('code_verifier')).digest('base64url'),p.get('code_challenge'))
 })
