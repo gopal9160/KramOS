@@ -111,7 +111,7 @@ export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,go
         setCookie(tokenName)
         return respond({ok:true})
       }
-      if(!callback&&!['open','sync','calendar-start','calendar-read','calendar-disconnect'].includes(action))return respond({},400)
+      if(!callback&&!['open','sync','calendar-start','calendar-read','calendar-sync','calendar-change','calendar-disconnect'].includes(action))return respond({},400)
       let user
       if(googleToken&&google){
         user=await google.session(googleToken)
@@ -124,10 +124,12 @@ export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,go
         if(!user?.id||!user.emailVerified)return denied()
         if(google&&googleClientId)user.id=await google.emailOwner(user)
       }
-      if(callback)return back(await calendar.finish(user,cookie(calendarCookie),params))
+      if(callback)return back(await calendar.finish(user,cookie(calendarCookie),params,workspace))
       if(action==='open'){
         const state=await workspace(user.id,-1)
-        return respond({...state,user:{id:user.id,email:user.email}})
+        // Calendar failures must not prevent access to the main workspace.
+        const twoWay=await calendar?.enabled?.(user).catch(()=>false)
+        return respond({...state,twoWay,user:{id:user.id,email:user.email}})
       }
       // The supplied ID can only reject an account switch in another tab.
       // All SQL is scoped to the identity returned by the auth service.
@@ -135,10 +137,12 @@ export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,go
       if(action.startsWith('calendar-')){
         if(!calendar)return respond({status:'unconfigured'})
         if(action==='calendar-start'){
-          const {url,cookie}=await calendar.start(user)
+          const {url,cookie}=await calendar.start(user,input)
           setCookie(calendarCookie,cookie,600)
           return respond({url})
         }
+        if(action==='calendar-sync')return respond(await calendar.sync(user,workspace,input.choice))
+        if(action==='calendar-change')return respond(await calendar.change(user,input))
         if(action==='calendar-disconnect')return respond(await calendar.disconnect(user))
         return respond(await calendar.read(user,input.from,input.to))
       }

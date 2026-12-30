@@ -7,6 +7,7 @@ import {WorkspaceSync} from './sync.mjs'
 import {equal,fitsSync,hasWork,mergeWork,MemoryStore,snapshot,validateWorkspace} from './cloudData.mjs'
 import {backup} from './backup.mjs'
 import {download} from './Tools'
+import {useCalendarSync} from './useCalendarSync'
 import './account.css'
 
 const sessionHint='kramos.account'
@@ -38,7 +39,7 @@ function browserData(){
 }
 
 export async function call(action,values={}){
-  const response=await fetch('/api/cloud',{method:'POST',credentials:'same-origin',cache:'no-store',
+  const response=await fetch('/api/cloud',{method:'POST',credentials:'same-origin',cache:'no-store',keepalive:action==='calendar-sync',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...values}),signal:AbortSignal.timeout(25000)})
   if(!response.ok)throw Object.assign(Error('Cloud unavailable'),{status:response.status})
   return response.json()
@@ -50,6 +51,7 @@ export function AccountProvider({children}){
   const [loading,load]=useState(()=>returned==='success'||!!localStorage.getItem(sessionHint))
   const [account,set]=useState(()=>Object.hasOwn(loginMessages,returned)?{prompt:true,loginError:loginMessages[returned]}:null)
   const [status,update]=useState('')
+  const calendarSync=useCalendarSync(account,call)
   const [failed,fail]=useState(false)
   useEffect(()=>{
     let stopped=false,sync,idle=Date.now()
@@ -64,12 +66,18 @@ export function AccountProvider({children}){
     async function open(){
       if(!localStorage.getItem(sessionHint)&&returned!=='success')return
       try{
-        const {user,...initial}=await call('open')
+        const {user,twoWay,...initial}=await call('open')
         if(stopped)return
         if(returned==='success')localStorage.setItem(sessionHint,crypto.randomUUID())
+        calendarSync.enable(!!twoWay)
         sync=new WorkspaceSync({initial,
           editing:()=>!!document.querySelector('dialog[open]:not([inert]),.notebook:not([inert])'),
-          request:(revision,data)=>call('sync',{account:user.id,revision,data}),
+          request:async(revision,data)=>{
+            const tasksChanged=data&&!equal(sync.base.data.tasks,data.tasks)
+            const response=await call('sync',{account:user.id,revision,data})
+            if(response.saved&&tasksChanged)setTimeout(()=>calendarSync.refresh(),0)
+            return response
+          },
           notify:(value,remote)=>{
             update(value)
             if(remote)publishRemote()
@@ -117,7 +125,7 @@ export function AccountProvider({children}){
         location.reload()
       }}>Retry</Button></>}
   </div>
-  return <Account.Provider value={{...account,status}}>{children}</Account.Provider>
+  return <Account.Provider value={{...account,status,calendarSync}}>{children}</Account.Provider>
 }
 
 export function AccountButton({open}){

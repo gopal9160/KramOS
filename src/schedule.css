@@ -20,6 +20,13 @@
 .google-details h3{padding-right:30px}
 .google-details p{line-height:1.6;color:#c1cac6;margin:14px 0}
 .google-details a{width:fit-content;padding:7px 0}
+.google-details .actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin:18px 0 8px}
+.google-details strong{color:var(--mint)}
+.google-edit fieldset{border:0;margin:14px 0;padding:0;min-width:0}
+.google-edit label{display:block;margin-top:12px;color:var(--secondary)}
+.google-edit input{display:block;box-sizing:border-box;min-width:0;width:100%;margin-top:5px}
+.google-conflict{border-block:1px solid var(--stroke);margin-bottom:16px}
+.google-edit [role=alert]{color:#f3ba96}
 .schedule article[data-google=true]>button{touch-action:auto;cursor:pointer}
 .schedule article[data-google=true]>button:hover{background:#ffffff0a}
 .unscheduled{display:grid;gap:4px;margin-bottom:12px}

@@ -50,7 +50,7 @@ function upsert(items,item){
 }
 
 function Workspace(){
-  const {prompt,user,sync}=useAccount()
+  const {prompt,user,sync,calendarSync}=useAccount()
   const route=()=>Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):location.hash?'workspace':'today'
   const [page,navigate]=useState(route)
   const focus=useFocus()
@@ -409,6 +409,7 @@ function Workspace(){
       <Button className="close" aria-label="Close" onClick={()=>closeEditor()}><X/></Button>
         <h3 id="editor-title">{confirming==='discard'?'Discard draft':confirming?'Delete '+kind.toLowerCase():kind==='Account'?(user?'Account and sync':'Sign in'):kind==='Journal'?'Journal':kind==='Profile'?'Profile and backups':kind==='Menu'?'All pages':kind==='Search'?'Search workspace':(item.id!=null?'Edit ':'New ')+kind}</h3>
         {confirming?<div className="confirm-delete">
+          {kind==='Task'&&calendarSync?.enabled&&item.date&&<p>This will also delete any linked event from Google Calendar.</p>}
           <p>{confirming==='discard'?'Discard unsaved changes? Any previously saved entry will remain.':'Delete “'+(kind==='Journal'?entryTitle(item):item.title??item.name)+'”?'}</p>
           {kind==='Project'&&<p>Linked tasks will be kept without a project.</p>}
           {kind==='Task'&&(item.seriesId!=null||!!item.repeat?.length)&&<p>Deleting the series removes all dates, including completed and edited occurrences.</p>}

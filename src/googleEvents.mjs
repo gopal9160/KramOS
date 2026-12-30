@@ -25,6 +25,7 @@ export function googleRows(events,from,to){
         if(b<=a)b=Math.min(1440,a+Math.ceil((end-start)/60000))
       }
       rows.push({id:'google:'+e.id+'@'+date,date,google:true,title:e.title,calendar:e.calendar,
+        remote:e.remoteId?{id:e.remoteId,etag:e.etag,allDay:e.allDay,start:e.start,end:e.end}:null,
         link:e.link,recurring:e.recurring,busy:e.busy,googleColor:color,
         time:e.allDay?'':clock(a),duration:b-a})
     }

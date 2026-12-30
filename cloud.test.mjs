@@ -32,10 +32,22 @@ const auth=async(_,request,path)=>{
 }
 const google=googleAccounts(async(q,args)=>(await db.query(q,args)).rows)
 let calendarEvents=[]
-let calendarLinked=true
+let calendarLinked=true,twoWay=false,cycles=0
 const calendar={
   async read(){
-    return calendarLinked?{status:'connected',events:calendarEvents,calendars:1}:{status:'disconnected'}
+    return calendarLinked?{status:'connected',events:calendarEvents,calendars:1,twoWay}:{status:'disconnected'}
+  },
+  async enabled(){return twoWay&&calendarLinked},
+  async sync(){
+    cycles++
+    return {status:calendarLinked?'connected':'disconnected'}
+  },
+  async change(user,input){
+    assert.equal(user.id,'owner@example.invalid')
+    assert.equal(input.id,'personal')
+    assert.equal(input.etag,'"version"')
+    calendarEvents=input.operation==='delete'?[]:[{...calendarEvents[0],title:input.title,start:input.start,end:input.end}]
+    return {status:'connected'}
   },
   async disconnect(){
     calendarLinked=false
@@ -194,6 +206,37 @@ try{
   calendarEvents=[]
   await a.getByLabel('Refresh Google Calendar').click()
   await a.waitForSelector('[data-google]',{state:'detached'})
+  await a.getByRole('button',{name:'Google Calendar',exact:true}).click()
+  await a.getByRole('button',{name:'Enable two-way sync'}).waitFor()
+  await a.keyboard.press('Escape')
+  twoWay=true
+  calendarEvents=[{...meeting,remoteId:'personal',etag:'"version"'}]
+  await b.reload()
+  await b.click('.event-block[data-google] button')
+  await b.fill('.google-edit input[name=title]','Rescheduled huddle')
+  assert(await b.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await b.click('.google-edit button:has-text("Save changes")')
+  await b.click('.event-block[data-google]:has-text("Rescheduled huddle") button')
+  await b.getByRole('button',{name:'Delete',exact:true}).click()
+  assert.equal(calendarEvents.length,1)
+  await b.getByRole('button',{name:'Confirm delete',exact:true}).click()
+  await b.waitForSelector('[data-google]',{state:'detached'})
+  assert.equal(calendarEvents.length,0)
+  const before=cycles
+  await b.click('.calendar-head .mint')
+  await b.fill('.quick-title','Calendar write test')
+  const synced=b.waitForResponse(r=>r.request().postData()?.includes('"calendar-sync"'))
+  await b.keyboard.press('Enter')
+  await synced
+  assert(cycles>before)
+  await b.getByRole('button',{name:'Google Calendar',exact:true}).click()
+  await b.getByRole('button',{name:'Sync now',exact:true}).waitFor()
+  await b.keyboard.press('Escape')
+  console.log('Mobile two-way sync, Google edit, delete confirmation and refresh after task creation passed')
+  // Resume the desktop tab and receive the mobile task before opening a new editor.
+  const pulled=a.waitForResponse(r=>r.request().postData()?.includes('"action":"sync"'))
+  await a.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await pulled
   await a.getByRole('button',{name:'Google Calendar',exact:true}).click()
   await a.getByRole('button',{name:'Disconnect',exact:true}).click()
   await a.waitForSelector('button:has-text("Connect Google Calendar")')

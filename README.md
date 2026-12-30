@@ -59,11 +59,17 @@ Google sign-in accepts verified Gmail and Google Workspace accounts. For a Googl
 
 ### Google Calendar
 
-Sign in, open **Calendar → Connect Google Calendar**, choose the same account and allow both read-only permissions. Selected calendars appear in Day, Week, Month, Today and the workspace calendar. Open an event to see its source and edit it in Google. The visible range refreshes every minute while active, on return and with the refresh button. Rescue My Day reserves events marked busy. **Calendar → Google Calendar → Disconnect** removes the connection across devices.
+Sign in, open **Calendar → Connect Google Calendar**, choose the same account and allow both read-only permissions. Selected calendars appear in Day, Week, Month, Today and the workspace calendar. Rescue My Day reserves busy time.
+
+**Calendar → Google Calendar → Enable two-way sync** requests a separate Google grant. KramOS writes only to your primary calendar. Existing tasks stay private until their title, color or schedule changes. New dated tasks become timed or all-day events. Changing a linked task updates its event. Removing its date or deleting it removes the event. Deleting a linked event in Google also deletes its KramOS task. Inbox items, notes, journals, checklists, priorities and completion status stay out of Google.
+
+The time zone at opt-in is used for synced task times across devices. Weekly repeats use Google recurrence rules. Personal Google events can be edited or deleted directly, one occurrence at a time. Use Google for invitations, secondary calendars and special event types. Changes to linked events that KramOS cannot represent, such as a multi-day all-day task or a monthly repeat rule, need review in Google.
+
+After a task save, on return and every minute while active, KramOS compares the saved workspace and the linked Google events. Open **Google Calendar → Sync now** to retry. Conflicting edits require a choice. If the browser closes before an update finishes, reconciliation resumes next time. **Disconnect** removes the connection and mapping across devices and leaves existing tasks and events in place.
 
 1. Enable Google Calendar API in the Google Cloud project. In Testing, add the approved test accounts. Google may require [reconnection after seven days](https://developers.google.com/identity/protocols/oauth2#expiration).
-2. Create a separate web OAuth client. Register the exact production redirect URI `https://kramos.vercel.app/api/cloud` (or your own KRAMOS_ORIGIN plus `/api/cloud`). Request `calendar.calendarlist.readonly`, `calendar.events.readonly`, OpenID and email.
-3. Configure server-only `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET` and `KRAMOS_CALENDAR_KEY` (32 random bytes encoded as base64) in the production environment and redeploy. Keep that key stable. The server encrypts tokens in `kramos.calendar_links` and fetches events on demand. It never copies events to the task database or backups.
+2. Create a separate web OAuth client. Register the exact production redirect URI `https://kramos.vercel.app/api/cloud` (or your own KRAMOS_ORIGIN plus `/api/cloud`). Request `calendar.calendarlist.readonly`, `calendar.events.readonly`, OpenID and email. Two-way sync additionally uses [calendar.events.owned](https://developers.google.com/workspace/calendar/api/auth).
+3. Configure server-only `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET` and `KRAMOS_CALENDAR_KEY` (32 random bytes encoded as base64) in the production environment and redeploy. Keep that key stable. The server encrypts tokens and sync metadata in `kramos.calendar_links`. Only explicitly linked task fields round-trip through the workspace. Other events are displayed on demand.
 
 ## Code map
 
