@@ -97,6 +97,10 @@ test('Opt-in, retries, Google CRUD, conflicts, reconnection and safeguards use a
   assert.equal(created.start.dateTime,'2026-06-08T03:30:00.000Z')
   assert.equal(created.end.dateTime,'2026-06-08T04:15:00.000Z')
   assert.equal((await read()).events.length,0)
+  // An old browser callback cannot replace the current grant or its links.
+  assert.equal(await authorize(false),'reconnect')
+  assert.equal((await sync()).linked,1)
+  assert.equal((await read()).twoWay,true)
   assert.equal(await authorize(true),'connected')
   const moved={...task,time:'14:30',title:'Shifted'}
   await save([old,moved])

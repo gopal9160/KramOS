@@ -40,7 +40,7 @@ const calendar={
   async enabled(){return twoWay&&calendarLinked},
   async sync(){
     cycles++
-    return {status:calendarLinked?'connected':'disconnected'}
+    return {status:calendarLinked?'connected':'disconnected',linked:1}
   },
   async change(user,input){
     assert.equal(user.id,'owner@example.invalid')
@@ -206,9 +206,15 @@ try{
   calendarEvents=[]
   await a.getByLabel('Refresh Google Calendar').click()
   await a.waitForSelector('[data-google]',{state:'detached'})
+  await a.waitForSelector('.calendar-source:has-text("Read-only")')
   await a.getByRole('button',{name:'Google Calendar',exact:true}).click()
   await a.getByRole('button',{name:'Enable two-way sync'}).waitFor()
   await a.keyboard.press('Escape')
+  await b.goto(origin+'/?calendar=invalid#calendar')
+  await b.waitForSelector('dialog:has-text("request expired")')
+  await b.getByRole('button',{name:'Enable two-way sync'}).waitFor()
+  assert.equal(b.url(),origin+'/#calendar')
+  await b.keyboard.press('Escape')
   twoWay=true
   calendarEvents=[{...meeting,remoteId:'personal',etag:'"version"'}]
   await b.reload()
@@ -231,7 +237,10 @@ try{
   assert(cycles>before)
   await b.getByRole('button',{name:'Google Calendar',exact:true}).click()
   await b.getByRole('button',{name:'Sync now',exact:true}).waitFor()
+  await b.waitForSelector('dialog:has-text("1 linked event")')
   await b.keyboard.press('Escape')
+  await b.waitForSelector('.calendar-source:has-text("Two-way")')
+  assert(await b.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   console.log('Mobile two-way sync, Google edit, delete confirmation and refresh after task creation passed')
   // Resume the desktop tab and receive the mobile task before opening a new editor.
   const pulled=a.waitForResponse(r=>r.request().postData()?.includes('"action":"sync"'))

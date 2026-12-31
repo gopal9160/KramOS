@@ -172,7 +172,7 @@ export function googleCalendar({query,clientId,secret,key,origin,fetcher=fetch})
     return {access:tokens.access_token,refresh:tokens.refresh_token||values.refresh_token,
       expires:Date.now()+tokens.expires_in*1000,scope:tokens.scope}
   }
-  async function access(user,write,action){
+  async function access(user,write,action,retry=true){
     const [row]=await db('SELECT sealed,mirror FROM kramos.calendar_links WHERE owner_id=$1',[user.id])
     if(!row)return {status:'disconnected'}
     const tokens=await unseal(user.id,'tokens',row.sealed)
@@ -190,7 +190,9 @@ export function googleCalendar({query,clientId,secret,key,origin,fetcher=fetch})
       if(next.scope&&!required(twoWay).every(s=>next.scope.split(' ').includes(s)))throw problem('reconnect')
       const updated=await db('UPDATE kramos.calendar_links SET sealed=$2 WHERE owner_id=$1 AND sealed=$3 RETURNING owner_id',
         [user.id,await seal(user.id,'tokens',next),row.sealed])
-      if(!updated.length)return {status:'retry',twoWay}
+      // A simultaneous calendar read can rotate the same token first. Use
+      // the current grant, including any changes to access on another device.
+      if(!updated.length)return retry?access(user,write,action,false):{status:'retry',twoWay}
       return await run(next.access)
     }catch(e){
       return {status:e.calendarStatus==='expired'?'reconnect':e.calendarStatus||'unavailable',twoWay}
@@ -224,12 +226,14 @@ export function googleCalendar({query,clientId,secret,key,origin,fetcher=fetch})
       if(identity.email_verified!==true||!user.email||identity.email?.toLowerCase()!==user.email.toLowerCase())return 'mismatch'
       const mirror=tokens.twoWay?initialMirror((await workspace(user.id,-1)).data.tasks,challenge.zone):null
       // A renewed grant keeps the original links and pending changes.
-      await db(`INSERT INTO kramos.calendar_links(owner_id,sealed,mirror) VALUES ($1,$2,$3)
+      // A stale read-only callback cannot silently discard a newer two-way
+      // grant, its event mappings, or any not-yet-synced task changes.
+      const saved=await db(`INSERT INTO kramos.calendar_links(owner_id,sealed,mirror) VALUES ($1,$2,$3)
         ON CONFLICT(owner_id) DO UPDATE SET sealed=excluded.sealed,
-        mirror=CASE WHEN excluded.mirror IS NULL THEN NULL ELSE coalesce(calendar_links.mirror,excluded.mirror) END,
-        lease=NULL,lease_until=NULL`,
+        mirror=coalesce(calendar_links.mirror,excluded.mirror),lease=NULL,lease_until=NULL
+        WHERE calendar_links.mirror IS NULL OR excluded.mirror IS NOT NULL RETURNING owner_id`,
         [user.id,await seal(user.id,'tokens',tokens),mirror&&await seal(user.id,'mirror',mirror)])
-      return 'connected'
+      return saved.length?'connected':'reconnect'
     },
     async disconnect(user){
       const [row]=await db('DELETE FROM kramos.calendar_links WHERE owner_id=$1 RETURNING sealed',[user.id])
@@ -265,7 +269,7 @@ export function googleCalendar({query,clientId,secret,key,origin,fetcher=fetch})
           const saved=await db(`UPDATE kramos.calendar_links SET mirror=$3,lease=NULL,lease_until=NULL
             WHERE owner_id=$1 AND lease=$2 RETURNING owner_id`,[user.id,lease,next])
           if(!saved.length)return {status:'retry',twoWay:true}
-          return {status:'connected',twoWay:true,...result}
+          return {status:'connected',twoWay:true,linked:Object.keys(state.links).length,...result}
         }catch(e){
           await db('UPDATE kramos.calendar_links SET lease=NULL,lease_until=NULL WHERE owner_id=$1 AND lease=$2',[user.id,lease])
           throw e

@@ -13,9 +13,9 @@ const messages={
   readonly:'This calendar event is read-only.',
   range:'Check the title and times for this event.',
   retry:'Google Calendar sync is pending.',
-  invalid:'The connection expired. Start again from this device.',
+  invalid:'The Google request expired. Start a new request here and finish in the same tab.',
   cancelled:'Calendar access was cancelled.',
-  permissions:'Allow the requested Calendar permissions to finish connecting.',
+  permissions:'Google didn’t grant all requested permissions. Try again and allow Calendar access.',
   mismatch:'Choose the same Google account you use for KramOS.',
   reconnect:'Google access expired. Reconnect to see your schedule.',
   disabled:'The Google Calendar service is not enabled yet.',
@@ -49,6 +49,7 @@ export function useGoogleCalendar(from,to){
         if(stopped)return
         const rows=data.status==='connected'?googleRows(data.events,from,to):[]
         if(data.twoWay||['connected','disconnected'].includes(data.status))enable(!!data.twoWay)
+        if(data.status==='retry')retry=setTimeout(read,3000)
         set({account,from,to,status:data.status,zone:data.zone,rows,calendars:data.calendars,at:new Date()})
       }catch(e){
         if(!stopped)set({account,from,to,status:e.status===401?'signin':'unavailable'})
@@ -58,6 +59,7 @@ export function useGoogleCalendar(from,to){
         if(!stopped)busy(false)
       }
     }
+    let retry
     const resume=()=>{if(!document.hidden&&Date.now()-last>1500)read()}
     read()
     const reload=()=>change(n=>n+1)
@@ -68,6 +70,7 @@ export function useGoogleCalendar(from,to){
     window.addEventListener('online',resume)
     return ()=>{
       stopped=true
+      clearTimeout(retry)
       window.removeEventListener('google-events',reload)
       clearInterval(interval)
       document.removeEventListener('visibilitychange',resume)
@@ -97,21 +100,30 @@ export function CalendarConnection({calendar,edit}){
   const syncError=enabled&&(conflict?'A task changed in both calendars.':result.blocked?
     'A linked event needs review in Google Calendar.':result.status&&result.status!=='connected'?
       messages[result.status]||'Google Calendar sync is pending.':'')
-  const [open,show]=useState(false)
+  const [returned]=useState(()=>new URLSearchParams(location.search).get('calendar'))
+  const [open,show]=useState(()=>!!user&&!!returned)
   const [starting,start]=useState(false)
-  const [notice,inform]=useState(()=>messages[new URLSearchParams(location.search).get('calendar')]||'')
+  const [notice,inform]=useState(()=>Object.hasOwn(messages,returned)?messages[returned]:'')
   const {status,loading,refresh,error,at,calendars,disconnect,disconnecting}=calendar
   const connected=status==='connected'
-  const reconnect=status==='reconnect'
+  const reconnect=status==='reconnect'||(enabled&&result.status==='reconnect')
+  const canConnect=connected||reconnect||status==='disconnected'
+  const manage=connected||reconnect||['unavailable','disabled','retry'].includes(status)
+  const mode=enabled?(syncError?'Needs attention':result.busy||result.more?'Syncing…':'Two-way'):'Read-only'
   useEffect(()=>{
     if(!open&&sync?.deferred)sync.flush()
   },[open,sync])
   useEffect(()=>{
+    // Returning via the browser Back button can restore the pre-redirect
+    // screen, including its disabled "Opening Google" button.
+    const resume=e=>{if(e.persisted)start(false)}
+    window.addEventListener('pageshow',resume)
     const url=new URL(location.href)
     if(url.searchParams.has('calendar')){
       url.searchParams.delete('calendar')
       history.replaceState(history.state,'',url)
     }
+    return ()=>window.removeEventListener('pageshow',resume)
   },[])
   async function connect(twoWay=enabled){
     if(!user||status==='signin')return edit('Account')
@@ -130,13 +142,14 @@ export function CalendarConnection({calendar,edit}){
     catch{inform('Couldn’t disconnect. Please try again.')}
     show(false)
   }
-  const manage=connected||reconnect||status==='unavailable'||status==='disabled'
   return <>
     <div className="calendar-source">
-      <Button className={connected?'linked':''} disabled={starting||status==='loading'||disconnecting}
-        onClick={manage?()=>show(true):()=>connect()}>
-        {connected?<CalendarCheck/>:<CalendarDays/>}
+      <Button className={connected&&enabled&&!syncError?'linked':''} disabled={starting||status==='loading'||disconnecting}
+        aria-label={manage?'Google Calendar':undefined} title={connected?'Google Calendar · '+mode:undefined}
+        onClick={manage||status==='disconnected'?()=>show(true):()=>connect()}>
+        {connected&&enabled&&!syncError?<CalendarCheck/>:<CalendarDays/>}
         {starting?'Opening Google…':manage||loading?'Google Calendar':'Connect Google Calendar'}
+        {connected&&!starting&&<span>· {mode}</span>}
       </Button>
       {manage&&<Button aria-label="Refresh Google Calendar" title="Refresh Google Calendar"
         disabled={loading||disconnecting} onClick={()=>{inform('');refresh()}}><RefreshCw/></Button>}
@@ -144,14 +157,20 @@ export function CalendarConnection({calendar,edit}){
     {syncError&&!error&&<div className="calendar-message" role="status">{syncError}
       <Button onClick={()=>show(true)}>Review</Button></div>}
     {(notice||error)&&<div className="calendar-message" role="status">{notice||error}
-      {reconnect&&<Button disabled={starting} onClick={()=>connect()}>Reconnect</Button>}
+      {reconnect&&<Button disabled={starting} onClick={()=>show(true)}>Reconnect</Button>}
       {notice&&<Button aria-label="Dismiss calendar message" onClick={()=>inform('')}><X/></Button>}
     </div>}
     {open&&<Modal className="google-details" aria-label="Google Calendar connection" close={()=>show(false)}>
       <Button className="close" aria-label="Close" onClick={()=>show(false)}><X/></Button>
       <h3>Google Calendar</h3>
-      {connected?<><p>{calendars} visible calendar{calendars===1?'':'s'} · Updated {at.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</p>
-        {enabled?<><p><strong>Two-way sync</strong> · Primary calendar{calendar.zone?' · '+calendar.zone:''}</p>
+      {notice&&<p role="status">{notice}</p>}
+      {connected&&<p>{calendars} visible calendar{calendars===1?'':'s'} · Read at {at.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</p>}
+      {status==='loading'&&<p role="status">Checking Calendar access…</p>}
+      {error&&error!==notice&&<p role="status">{error}</p>}
+      {canConnect&&(enabled&&!reconnect?<><p><strong>Two-way sync</strong> · Primary calendar{calendar.zone?' · '+calendar.zone:''}</p>
+          {result.status==='connected'&&!result.busy&&!result.more&&!syncError&&<p role="status">
+            {result.linked===1?'1 linked event':(result.linked??0)+' linked events'} · Checked at {result.checkedAt.toLocaleTimeString()}
+          </p>}
           <p>New and edited tasks sync after saving. Changes from Google refresh every minute while KramOS is open. Events with guests and other calendars stay read-only.</p>
           {conflict&&<div className="google-conflict">
             <p>Both versions changed. Choose which to keep.</p>
@@ -166,15 +185,16 @@ export function CalendarConnection({calendar,edit}){
           {!conflict&&syncError&&<p role="status">{syncError}</p>}
           <Button className="mint" disabled={result.busy||sync.dirty} onClick={refresh}>{result.busy?'Syncing…':'Sync now'}</Button>
         </>:<>
-          <p>Read-only · Your Google events appear in KramOS.</p>
+          {connected&&!reconnect&&<p>Read-only · Your Google events appear in KramOS.</p>}
           <p>Turn on two-way sync to send new or edited dated tasks to your primary calendar. Deleting a linked task deletes its Google event too.</p>
           <p>Existing tasks stay in KramOS until you change their title, color or schedule. Notes and journals stay private.</p>
-          <Button className="mint" disabled={starting} onClick={()=>connect(true)}>{starting?'Opening Google…':'Enable two-way sync'}</Button>
-        </>}</>:<p>{error}</p>}
-      {notice&&<p role="status">{notice}</p>}
-      <p>Disconnecting removes Google events from KramOS on all devices. Your tasks and Google calendars stay intact.</p>
+          <p>Finish verification and approve Calendar access in the same tab within 10 minutes. Check for “Two-way” when you return.</p>
+          <Button className="mint" disabled={starting} onClick={()=>connect(true)}>{starting?'Opening Google…':enabled?'Reconnect two-way sync':'Enable two-way sync'}</Button>
+          {!enabled&&(!connected||reconnect)&&<Button disabled={starting} onClick={()=>connect(false)}>Connect read-only</Button>}
+        </>)}
+      {manage&&<p>Disconnecting removes Google events from KramOS on all devices. Your tasks and Google calendars stay intact.</p>}
       <div className="actions">
-        <Button className="danger" disabled={disconnecting} onClick={remove}>{disconnecting?'Disconnecting…':'Disconnect'}</Button>
+        {manage&&<Button className="danger" disabled={starting||disconnecting} onClick={remove}>{disconnecting?'Disconnecting…':'Disconnect'}</Button>}
         <Button onClick={()=>show(false)}>Close</Button>
       </div>
     </Modal>}

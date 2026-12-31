@@ -61,7 +61,9 @@ Google sign-in accepts verified Gmail and Google Workspace accounts. For a Googl
 
 Sign in, open **Calendar → Connect Google Calendar**, choose the same account and allow both read-only permissions. Selected calendars appear in Day, Week, Month, Today and the workspace calendar. Rescue My Day reserves busy time.
 
-**Calendar → Google Calendar → Enable two-way sync** requests a separate Google grant. KramOS writes only to your primary calendar. Existing tasks stay private until their title, color or schedule changes. New dated tasks become timed or all-day events. Changing a linked task updates its event. Removing its date or deleting it removes the event. Deleting a linked event in Google also deletes its KramOS task. Inbox items, notes, journals, checklists, priorities and completion status stay out of Google.
+**Calendar → Google Calendar → Enable two-way sync** requests a separate Google grant. Complete verification and consent in the same tab within ten minutes. If it expires, [open Calendar settings](https://kramos.vercel.app/?calendar=setup#calendar) and try again. Look for **Two-way** beside Google Calendar. The account’s **Synced** label only confirms your KramOS workspace was saved.
+
+KramOS writes only to your primary calendar. Existing tasks stay private until their title, color or schedule changes. New dated tasks become timed or all-day events. Changing a linked task updates its event. Removing its date or deleting it removes the event. Deleting a linked event in Google also deletes its KramOS task. Inbox items, notes, journals, checklists, priorities and completion status stay out of Google.
 
 The time zone at opt-in is used for synced task times across devices. Weekly repeats use Google recurrence rules. Personal Google events can be edited or deleted directly, one occurrence at a time. Use Google for invitations, secondary calendars and special event types. Changes to linked events that KramOS cannot represent, such as a multi-day all-day task or a monthly repeat rule, need review in Google.
 

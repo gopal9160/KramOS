@@ -8,7 +8,7 @@ export function useCalendarSync(account,call){
   const run=useRef(null)
   useEffect(()=>{
     const sync=account?.sync
-    if(!enabled||!sync)return
+    if(!enabled||!sync){set({});return}
     let stopped=false,running=false,queued=false,timer,last=0
     async function refresh(choice){
       if(stopped)return
@@ -22,10 +22,10 @@ export function useCalendarSync(account,call){
         const data=await call('calendar-sync',{account:account.user.id,choice})
         if(stopped)return
         if(['disconnected','readonly'].includes(data.status))enable(false)
-        set(data)
+        set({...data,checkedAt:new Date()})
         if(data.changed)await sync.flush()
         if(!stopped&&(data.wrote||data.changed))window.dispatchEvent(new Event('google-events'))
-        if(data.more||data.status==='retry')timer=setTimeout(refresh,3000)
+        if(!stopped&&(data.more||data.status==='retry'||data.status==='conflict'))timer=setTimeout(refresh,3000)
       }catch{
         if(!stopped)set({status:'unavailable'})
       }finally{
