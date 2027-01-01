@@ -4,5 +4,5 @@
 .saved{translate:-50% 0;transform:none}
 .saved span{min-width:0}
 @media(prefers-reduced-motion:reduce){
-  *,*::before,*::after,dialog[open]::backdrop{animation:none!important;transition:none!important}
+  *,*::before,*::after,dialog[open]::backdrop{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }

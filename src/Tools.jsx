@@ -61,7 +61,7 @@ export function download(file){
 }
 
 export function Backups(){
-  const {sync,user}=useAccount()
+  const {sync,user,calendarSync}=useAccount()
   const [pending,review]=useState(null)
   const [message,report]=useState('')
   async function load(event){
@@ -101,6 +101,7 @@ export function Backups(){
     <p>{sync?'Restores sync to all devices.':'Your work stays in this browser.'} Backups include private journal entries in plain text. Keep the file somewhere safe.</p>
     {pending?<div>
       <p>Replace {sync?'your account’s data':'this browser’s data'} with {pending.data.tasks.length} task records, {pending.data.journals.length} journals and all other saved work from this file? Any active timer will stop.</p>
+      {calendarSync.enabled&&<p role="alert">Two-way sync is on. Restoring can add or change events in Google Calendar and delete linked events for tasks missing from this backup.</p>}
       <p>Close other KramOS tabs first. A copy of your current data will download before restoring.</p>
       <div className="editor-actions"><Button onClick={()=>review(null)}>Cancel</Button>
       <Button className="danger" onClick={apply}>Replace and restore</Button></div>

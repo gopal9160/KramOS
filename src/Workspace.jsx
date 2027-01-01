@@ -164,9 +164,10 @@ function Workspace(){
   }
   useEffect(()=>{
     function shortcut(e){
-      if(e.altKey && e.code==='KeyN' && !document.querySelector('dialog[open]')){
+      if(e.altKey && e.code==='KeyN' && !e.repeat && !document.querySelector('dialog[open]')){
         e.preventDefault()
-        edit('Task',{date:iso(new Date())})
+        if(page==='tasks')newTask()
+        else edit('Task',{date:iso(new Date())})
       }
       if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='k'){
         e.preventDefault()
@@ -175,7 +176,7 @@ function Workspace(){
     }
     window.addEventListener('keydown',shortcut)
     return ()=>window.removeEventListener('keydown',shortcut)
-  },[])
+  },[page,view,project,today])
   function move(t,stage){
     const issue=movementError(t,stage,tasks)
     if(issue) return alert(issue)
@@ -230,8 +231,12 @@ function Workspace(){
         })
       }
       commitTasks(next,task,days.length?'Series saved':item.id!=null?'Updated':task.meeting?'Meeting added':'Task added')
-      if(view!=='Board') changeView('All')
-      if(project!==task.project) select(null)
+      // Keep the current list and project when the saved item still belongs
+      // there. Edits in Calendar or Today shouldn't reset the Tasks page.
+      if(page==='tasks'||page==='workspace'){
+        if(!inView(task))changeView('All')
+        if(project!==null&&project!==task.project)select(null)
+      }
     }
     if(kind==='Project'){
       const entry={id:record.id,name:title,status:data.status,date:data.date,goal:data.goal.trim(),milestones:items}
@@ -250,14 +255,15 @@ function Workspace(){
     closeEditor()
   }
   const pending=tasks.filter(t=>!t.done)
-  const visible=tasks.filter(t=>project===null||t.project===project).filter(t=>{
+  function inView(t){
     if(view==='Today') return t.date===today
     if(view==='Tomorrow') return t.date===iso(shift(now,1))
     if(view==='Priorities') return t.priority==='P1'
     if(view==='Inbox') return !t.date
     if(view==='Open') return !t.done
     return true
-  })
+  }
+  const visible=tasks.filter(t=>(project===null||t.project===project)&&inView(t))
   const daily=habits.map(h=>({...h,done:done.includes(h.id)}))
   const newTask=()=>edit('Task',{project:project??null,date:view==='Inbox'?'':view==='Tomorrow'?iso(shift(now,1)):today,priority:view==='Priorities'?'P1':'P2'})
   const journal=()=>edit('Journal',{date:today,period})

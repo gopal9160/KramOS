@@ -1,7 +1,7 @@
 import React,{useLayoutEffect,useRef,useState} from 'react'
 import {ChevronLeft,ChevronRight,Plus,Trash2,Zap,Check,Repeat2} from 'lucide-react'
 import {useReducedMotion} from 'framer-motion'
-import {Button,Chip,motion,spring} from './ui'
+import {Button,Chip,motion,spring,gentleSpring} from './ui'
 import {iso,shift} from './Calendar'
 import {clock} from './rescue.mjs'
 import {eventColor,labelTime,segments,layout} from './schedule.mjs'
@@ -151,7 +151,15 @@ export default function Schedule({records,projects,edit,now,toggle,reschedule,re
   return <div id="calendar" className="schedule">
     <div className="calendar-head">
       <h1>Calendar</h1>
-      <div className="view-picker">{['Day','Week','Month'].map(v=><Chip key={v} aria-pressed={view===v} onClick={()=>setView(v)}>{v}</Chip>)}</div>
+      <div className="view-picker">{['Day','Week','Month'].map(v=>{
+        const active=view===v
+        return <Chip key={v} aria-pressed={active} onClick={()=>setView(v)}>
+          {active&&<motion.span className="view-pill" aria-hidden="true"
+            layoutId={reduce?undefined:'schedule-view-pill'}
+            transition={reduce?{duration:0}:gentleSpring}/>}
+          {v}
+        </Chip>
+      })}</div>
       <Button className="mint" onClick={()=>create(iso(cursor))}><Plus/>Create</Button>
     </div>
     <div className="schedule-options">

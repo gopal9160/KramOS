@@ -62,7 +62,7 @@ export function Board({rows,tasks,projects,edit,move,add}){
           const blocked=blockers(t,tasks)
           return <article key={t.id} draggable onDragEnd={()=>hover('')}
             onDragStart={e=>e.dataTransfer.setData('text/plain',String(t.id))}>
-            <Button onClick={()=>edit('Task',t)}>{t.title}</Button>
+            <button type="button" onClick={()=>edit('Task',t)}>{t.title}</button>
             <div className="meta"><Priority task={t}/>{projects.find(p=>p.id===t.project)?.name || 'No project'}</div>
             <div className="meta">{t.duration||30} min {t.deadline?' · Due '+t.deadline.replace('T',' '):t.date?' · '+t.date:''}</div>
             {!!t.subtasks?.length&&<div className="meta"><CheckCheck/>{t.subtasks.filter(s=>s.done).length}/{t.subtasks.length} subtasks</div>}

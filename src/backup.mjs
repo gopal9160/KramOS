@@ -4,10 +4,13 @@ const validId=id=>Number.isSafeInteger(id)||(typeof id==='string'&&id.trim().len
 const date=value=>typeof value==='string'&&/^\d{4}-\d\d-\d\d$/.test(value)&&
   Number.isFinite(Date.parse(value))&&new Date(value).toISOString().startsWith(value)
 const text=value=>typeof value==='string'
+const time=value=>text(value)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+const deadline=value=>text(value)&&date(value.slice(0,10))&&
+  (value.length===10||value[10]==='T'&&time(value.slice(11)))
 const list=(value,test)=>Array.isArray(value)&&value.every(test)
 const checklist=item=>item&&validId(item.id)&&text(item.title)
 
-function validRow(key,row){
+function validRow(key,row,existingWorkspace){
   if(!row||!validId(row.id))return false
   for(const field of ['title','name','date','time','deadline','color','priority','until','goal','body','status','area','originalDate','completedOn']){
     if(row[field]!=null&&!text(row[field]))return false
@@ -23,19 +26,26 @@ function validRow(key,row){
     ['day','week','month','quarter','year'].includes(row.period)
   if(!text(row.title))return false
   if(key!=='tasks')return true
+  // Keep older accounts readable. Apply stricter checks before a file replaces live data.
+  if(!existingWorkspace){
+    if(row.deadline&&!deadline(row.deadline))return false
+    if(row.duration!=null&&(!Number.isInteger(row.duration)||row.duration<1||row.duration>1440))return false
+    if(row.originalDate&&!date(row.originalDate)||row.completedOn&&!date(row.completedOn))return false
+    if(row.seriesId!=null&&!validId(row.seriesId))return false
+  }
   return (row.repeat==null||(date(row.date)&&list(row.repeat,n=>Number.isInteger(n)&&n>=0&&n<=6)))&&
     (!row.until||date(row.until))&&(row.skipped===undefined||list(row.skipped,date))&&
-    (!row.deadline||(text(row.deadline)&&date(row.deadline.slice(0,10))))&&
-    (!row.time||(text(row.time)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(row.time)))&&
-    (!row.duration||Number.isFinite(row.duration))&&(!row.priority||text(row.priority))&&
+    (!row.deadline||date(row.deadline.slice(0,10)))&&
+    (!row.time||time(row.time))&&
+    (!row.duration||Number.isFinite(row.duration))&&
     (!row.dependsOn||list(row.dependsOn,validId))&&(!row.subtasks||list(row.subtasks,checklist))
 }
 
-export function validateBackup(file){
+export function validateBackup(file,{existingWorkspace=false}={}){
   if(file?.format!=='KramOS'||file.version!==1||!file.data)throw Error('Choose a KramOS backup file.')
   const {data}=file
   for(const key of lists){
-    if(!list(data[key],row=>validRow(key,row))||new Set(data[key].map(row=>String(row.id))).size!==data[key].length)
+    if(!list(data[key],row=>validRow(key,row,existingWorkspace))||new Set(data[key].map(row=>String(row.id))).size!==data[key].length)
       throw Error('Invalid '+key+' in backup.')
   }
   for(const [key,value] of Object.entries(data)){

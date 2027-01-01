@@ -1,19 +1,18 @@
 .opening{min-height:100dvh;display:grid;justify-items:center;align-content:center;gap:16px;color:var(--secondary)}
 .opening svg{width:28px;height:28px;color:var(--mint)}
-.opening h2{font-size:20px;letter-spacing:0;text-transform:none}
-.cloud-form{display:grid;gap:16px;line-height:1.5;font-size:14px;overflow-wrap:anywhere}
+.opening h2{font-size:20px;letter-spacing:-.02em;text-transform:none}
+.cloud-form{display:grid;gap:16px;line-height:1.5;font-size:14px;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}
 .cloud-form p{color:var(--secondary)}
 .cloud-form [role=alert]{color:#ffb5ac}
 .cloud-form label{margin:0;text-transform:none}
-.cloud-form input:not([type=checkbox]){font-size:16px;border-radius:8px;margin:8px 0 0;padding:12px}
-.cloud-form button{min-height:40px;justify-content:center}
+.cloud-form input:not([type=checkbox]){font-size:16px;border-radius:10px;margin:8px 0 0;padding:12px}
+.cloud-form button{min-height:42px;justify-content:center;border-radius:10px}
 .cloud-form button:disabled{opacity:.6;cursor:wait}
-.cloud-form{grid-template-columns:minmax(0,1fr)}
 .google-login{position:relative;min-width:0}
 .google-placeholder{position:absolute;inset:0 0 auto;visibility:hidden}
 .google-login [role=status]{color:var(--secondary)}
 .google-login [role=alert] button{color:var(--mint);padding:0 4px}
-.cloud-form .google-direct{display:flex;align-items:center;gap:10px;width:100%;border:1px solid #747775;background:#fff;color:#1f1f1f;border-radius:6px;padding:9px 12px;font-size:14px;font-weight:500;line-height:20px}
+.cloud-form .google-direct{display:flex;align-items:center;gap:10px;width:100%;border:1px solid #d7dcd9;background:#fff;color:#1f1f1f;border-radius:10px;padding:10px 12px;font-size:14px;font-weight:520;line-height:20px}
 .cloud-form .google-direct:hover{background:#eef3fa}
 .google-direct img{flex:none}
 .google-login span{display:flex;align-items:center;gap:12px;margin-top:16px;font-size:12px;color:var(--muted)}

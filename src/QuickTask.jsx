@@ -33,7 +33,9 @@ export default function QuickTask({item,series,editSeries,projects,tasks,items,s
   const date=manual.date??(parsed.day==='tomorrow'?tomorrow:parsed.day?today:item.date??(editing?'':today))
   const nextQuarter=Math.min(1439,Math.ceil((now.getHours()*60+now.getMinutes()+1)/15)*15)
   const suggestion=date&&date!==today?'09:00':[Math.floor(nextQuarter/60),nextQuarter%60].map(n=>String(n).padStart(2,'0')).join(':')
-  const time=(manual.time??parsed.time??item.time)||((meeting||fixed)?suggestion:'')
+  // Suggest a time when first selecting a meeting. An explicitly cleared
+  // time must not silently turn into a different booking.
+  const time=manual.time??(parsed.time||item.time||((meeting||fixed)?suggestion:''))
   const scheduled=date||(time||days.length?today:'')
   const first=firstDate(scheduled,days)
   const emptyRange=first&&until&&first>until
@@ -108,7 +110,11 @@ export default function QuickTask({item,series,editSeries,projects,tasks,items,s
         {option('Today',scheduled===today,()=>set({date:today}))}
         {option('Tomorrow',scheduled===tomorrow,()=>set({date:tomorrow}))}
         {!fixed&&!meeting&&!days.length&&option('No date',!scheduled,()=>set({date:'',time:''}))}
-        <input aria-label="Pick date" type="date" value={scheduled} onChange={e=>set({date:e.target.value})}/>
+        <input aria-label="Pick date" type="date" value={scheduled} onChange={e=>{
+          const date=e.target.value
+          if(date)set({date})
+          else if(!fixed&&!meeting&&!days.length)set({date:'',time:''})
+        }}/>
       </>}
       {panel==='time'&&<>
         {['09:00','14:00','18:00','21:00'].map(t=>option(displayTime(t),time===t,()=>set({time:t})))}

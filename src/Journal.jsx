@@ -49,9 +49,9 @@ function fold(sheet,target,closing){
   const dest=target.getBoundingClientRect()
   const x=dest.left-box.left,y=dest.top-box.top
   return sheet.animate([
-    {transform:'translate('+x+'px,'+y+'px) scale('+(dest.width/box.width)+','+(dest.height/box.height)+')',backgroundColor:closing?'#273931':'#a5e6c9',borderRadius:'24px'},
+    {transform:'translate('+x+'px,'+y+'px) scale('+(dest.width/box.width)+','+(dest.height/box.height)+')',backgroundColor:closing?'#202636':'#7aa2f7',borderRadius:'24px'},
     {transform:'translate('+x*.28+'px,'+y*.18+'px) perspective(1300px) rotateY(-12deg) scale(.78,.87)',offset:.54},
-    {transform:'none',backgroundColor:'#1b1d1d',borderRadius:'16px'}
+    {transform:'none',backgroundColor:'#18181c',borderRadius:'16px'}
   ],{duration:420,direction:closing?'reverse':'normal',easing:closing?'cubic-bezier(.5,0,.7,1)':'cubic-bezier(.2,.72,.25,1)',fill:'both'})
 }
 

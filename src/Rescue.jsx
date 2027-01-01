@@ -47,7 +47,7 @@ export default function Rescue({now,records,close,apply}){
       ? 'Keep the entire break inside your planning window.' : ''
   const firstId=tasks.find(t=>String(t.id)===first)?.id
   const plan=planDay(tasks,{today,firstId,start:minutes(start),end:minutes(end),includeInbox:inbox,
-    reservations:reservations(google.rows),
+    reservations:skipCalendar?[]:reservations(google.rows),
     pause:pause?{start:minutes(from),end:minutes(until),title:'Break'}:null})
   const used=plan.workload-plan.remaining.reduce((sum,r)=>sum+r.duration,0)
   const delayed=plan.remaining.filter(r=>!r.urgent)

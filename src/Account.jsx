@@ -263,7 +263,7 @@ function SignIn({user,sync,loginError}){
 }
 
 export function AccountPanel({close}){
-  const {sync,user,status,loginError}=useAccount()
+  const {sync,user,status,loginError,calendarSync}=useAccount()
   const [error,report]=useState('')
   const [busy,wait]=useState(false)
   if(!user)return <SignIn loginError={loginError}/>
@@ -305,6 +305,7 @@ export function AccountPanel({close}){
       {guest&&hasWork(guest)&&<div className="guest-import">
         <h4>Work on this device</h4>
         <p>{guest.tasks.length} tasks, {guest.projects.length} projects, {guest.journals.length} journals and {guest.journalDrafts.length} drafts. Import all browser data, including private notes and drafts, into this account only if it belongs to you. A separate copy stays visible in browser mode after sign-out.</p>
+        {calendarSync.enabled&&guest.tasks.some(t=>t.date)&&<p>Imported dated tasks will also sync to your primary Google Calendar.</p>}
         <Button className="mint" disabled={busy||sync.dirty} onClick={importGuest}>Import browser data</Button>
       </div>}
     </>}

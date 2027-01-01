@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {backup,restore,validateBackup} from './backup.mjs'
+import {validateWorkspace} from './cloudData.mjs'
 
 class Store{
   getItem(key){return this[key]??null}
@@ -48,4 +49,19 @@ test('quota failure rolls back the whole workspace',()=>{
   file.data.notes=[{id:'1',title:'long',body:'a'.repeat(1025)}]
   assert.throws(()=>restore(s,file),/quota/)
   assert.deepEqual(s,fixture())
+})
+test('older cloud workspaces can still load after tightening file imports',()=>{
+  const {data}=backup(fixture())
+  data.tasks[0].duration=0
+  assert.equal(validateWorkspace(data),data)
+})
+test('invalid schedule data cannot replace a workspace or break planning',()=>{
+  const store=fixture()
+  for(const fields of [{deadline:'2027-01-22T29:00'},{deadline:'2027-01-22abc'},
+    {duration:-10},{duration:1441},{duration:1.5},{originalDate:'2027-02-29'},{seriesId:{}}]){
+    const file=backup(store)
+    file.data.tasks=[{id:'test',title:'Review',...fields}]
+    assert.throws(()=>restore(store,file))
+    assert.deepEqual(store,fixture())
+  }
 })

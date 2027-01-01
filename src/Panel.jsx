@@ -1,8 +1,10 @@
-import {Card,Button,Chip} from './ui'
+import {Card,Button,Chip,motion,gentleSpring} from './ui'
+import {useReducedMotion} from 'framer-motion'
 import React, { useState } from 'react'
 import { ArrowUpDown, Search, Maximize2, Minimize2, Plus, SlidersHorizontal } from 'lucide-react'
 
 export default function Panel({title, icon: Icon, tabs=[], tab, change, add, addLabel, children, action, tools=true}) {
+  const reduce = useReducedMotion()
   const [query, search] = useState('')
   const [reverse, sort] = useState(false)
   const [finding, find] = useState(false)
@@ -13,13 +15,21 @@ export default function Panel({title, icon: Icon, tabs=[], tab, change, add, add
     const matches = rows.filter(r => !term||[r.title,r.name,r.body].join(' ').toLowerCase().includes(term))
     return reverse ? matches.reverse() : matches
   }
+  const pillId='tab-pill-'+title.toLowerCase().replace(/\s+/g,'-')
   return <Card as="section" id={title.toLowerCase()} className={(full?'full ':'')+(compact?'dense':'')}
     onKeyDown={e=>{if(e.key==='Escape') expand(false)}}>
     <h2><Icon/>{title}</h2>
     <div className="inside">
       {tools && <div className="toolbar">
-        <div className="tabs">{tabs.map(([name,Symbol])=>
-          <Chip key={name} aria-pressed={tab===name} onClick={()=>change?.(name)}>{Symbol&&<Symbol/>}{name[0].toUpperCase()+name.slice(1)}</Chip>)}</div>
+        <div className="tabs">{tabs.map(([name,Symbol])=>{
+          const active=tab===name
+          return <Chip key={name} aria-pressed={active} onClick={()=>change?.(name)}>
+            {active&&<motion.span className="tab-pill" aria-hidden="true"
+              layoutId={reduce?undefined:pillId}
+              transition={reduce?{duration:0}:gentleSpring}/>}
+            {Symbol&&<Symbol/>}{name[0].toUpperCase()+name.slice(1)}
+          </Chip>
+        })}</div>
         {action}
         <div className="tools">
           {typeof children==='function' && <>

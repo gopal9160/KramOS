@@ -36,3 +36,14 @@ test('skips blocked, finished and future work',()=>{
 test('prefers a live meeting over flexible work',()=>{
   assert.equal(pick([long,{...call,time:'09:55'}]).task.id,3)
 })
+test('Today protects busy calendar time without turning Google events into tasks',()=>{
+  const event={id:'g',date:today,busy:true,time:'10:20',duration:30}
+  const choose=(tasks,minute=600)=>nextAction(tasks,today,minute,[event])
+  assert.equal(choose([long,short]).task,short)
+  assert.equal(choose([{...long,started:true},short]).task,short)
+  assert.deepEqual(choose([long,call]),{appointment:event,upcoming:true})
+  assert.deepEqual(choose([short],620),{appointment:event,upcoming:false})
+  assert.equal(choose([long],650).task,long)
+  assert.equal(nextAction([long],today,625,[{...event,busy:false},{...event,time:''}]).task,long)
+  assert.equal(choose([]).appointment,undefined)
+})

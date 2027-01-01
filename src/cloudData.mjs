@@ -17,7 +17,7 @@ export function fitsSync(data,account,revision){
 
 export function validateWorkspace(data){
   const {focusSession,...rest}=data
-  validateBackup({format:'KramOS',version:1,data:rest})
+  validateBackup({format:'KramOS',version:1,data:rest},{existingWorkspace:true})
   if(focusSession!=null){
     const {id,title,minutes,end,seconds}=focusSession
     if(typeof id!=='string'||typeof title!=='string'||!Number.isFinite(minutes)||minutes<=0||
