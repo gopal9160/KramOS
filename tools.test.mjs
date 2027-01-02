@@ -10,7 +10,7 @@ try{
   p.setDefaultTimeout(10000)
   const errors=[]
   p.on('pageerror',e=>errors.push(e.message))
-  await p.goto(server.resolvedUrls.local[0])
+  await p.goto(server.resolvedUrls.local[0]+'#today')
   await p.fill('[aria-label="First priority"]','Review outline !1')
   await p.keyboard.press('Enter')
   const priority=p.getByLabel('Priority of Review outline')
@@ -31,9 +31,9 @@ try{
   await p.keyboard.press('Escape')
   await p.waitForSelector('dialog',{state:'hidden'})
   await p.click('.identity')
-  const download=p.waitForEvent('download')
-  await p.click('button:text("Download backup")')
-  const buffer=await readFile(await (await download).path())
+  const [download]=await Promise.all([p.waitForEvent('download',{timeout:20000}),
+    p.getByRole('button',{name:'Download backup'}).click()])
+  const buffer=await readFile(await download.path())
   const file=JSON.parse(buffer)
   assert.equal(file.data.tasks[0].priority,'P3')
   assert.equal(file.data.goals[0].title,'Publish guide')

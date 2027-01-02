@@ -7,7 +7,7 @@ const challengeCookie='__Host-kramos-nonce'
 const calendarCookie='__Host-kramos-calendar'
 const loginCookie='__Host-kramos-login'
 
-export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,google,googleClientId,calendar,redirect,verify=verifyGoogle}){
+export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,google,googleClientId,calendar,redirect,verify=verifyGoogle,support,deletionEnabled,supportEmail}){
   return async function handle(request){
     const headers=new Headers({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
     const respond=(data,status=200)=>Response.json(data,{status,headers})
@@ -57,6 +57,11 @@ export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,go
       return response
     }
     try{
+      if(action==='support'){
+        if(!support)return respond({},503)
+        const result=await support(input,request)
+        return result.status?respond({},result.status):respond(result)
+      }
       if(loginReturn){
         if(!redirect||!google)return back('failed')
         const result=await redirect.finish(cookie(loginCookie),params,verify)
@@ -111,7 +116,7 @@ export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,go
         setCookie(tokenName)
         return respond({ok:true})
       }
-      if(!callback&&!['open','sync','calendar-start','calendar-read','calendar-sync','calendar-change','calendar-disconnect'].includes(action))return respond({},400)
+      if(!callback&&!['open','sync','inbox','close-request','delete-code','delete-account','calendar-start','calendar-read','calendar-sync','calendar-change','calendar-disconnect'].includes(action))return respond({},400)
       let user
       if(googleToken&&google){
         user=await google.session(googleToken)
@@ -125,15 +130,43 @@ export function cloudHandler({authUrl,origin,workspace,auth=handleAuthRequest,go
         if(google&&googleClientId)user.id=await google.emailOwner(user)
       }
       if(callback)return back(await calendar.finish(user,cookie(calendarCookie),params,workspace))
+      const canSupport=!!supportEmail&&user.email.toLowerCase()===supportEmail.toLowerCase()
       if(action==='open'){
         const state=await workspace(user.id,-1)
         // Calendar failures must not prevent access to the main workspace.
         const twoWay=await calendar?.enabled?.(user).catch(()=>false)
-        return respond({...state,twoWay,user:{id:user.id,email:user.email}})
+        return respond({...state,twoWay,user:{id:user.id,email:user.email,canSupport}})
       }
       // The supplied ID can only reject an account switch in another tab.
       // All SQL is scoped to the identity returned by the auth service.
       if(account!==user.id)return respond({},401)
+      if(action==='inbox'||action==='close-request'){
+        if(!canSupport||!support?.inbox)return respond({},403)
+        const close=action==='close-request'
+        if(close&&!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(input.reference))return respond({},400)
+        return respond({messages:await support.inbox(close?input.reference:null)})
+      }
+      if(action==='delete-code'||action==='delete-account'){
+        if(!google?.erase||!await deletionEnabled?.())return respond({},501)
+        if(action==='delete-code'){
+          const sent=await upstream('email-otp/send-verification-otp',{email:user.email,type:'sign-in'})
+          return sent.ok?respond({ok:true}):respond({},sent.status===429?429:503)
+        }
+        if(input.confirm!=='DELETE'||typeof otp!=='string'||!/^\d{4,10}$/.test(otp))return respond({},400)
+        const state=await workspace(user.id,-1)
+        if(state.revision!==revision)return respond({},409)
+        // Never forward a new login cookie created by this verification.
+        const proof=await auth(authUrl,new Request(origin+'/api/cloud',{method:'POST',
+          headers:{origin,'content-type':'application/json'},body:JSON.stringify({email:user.email,otp})}),'sign-in/email-otp')
+        if(!proof.ok)return respond({},proof.status===429?429:400)
+        const verified=(await proof.json()).user
+        if(!verified?.id||!verified.emailVerified||verified.email.toLowerCase()!==user.email.toLowerCase()||
+          await google.emailOwner(verified)!==user.id)return denied()
+        const disconnected=await calendar?.disconnect(user)
+        if(!await google.erase(user,verified.id,revision))return respond({},409)
+        for(const name of [tokenName,googleCookie,challengeCookie,calendarCookie,loginCookie])setCookie(name)
+        return respond({deleted:true,revokeFailed:!!disconnected?.revokeFailed})
+      }
       if(action.startsWith('calendar-')){
         if(!calendar)return respond({status:'unconfigured'})
         if(action==='calendar-start'){

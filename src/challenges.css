@@ -1,0 +1,57 @@
+.challenge-page{max-width:860px;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+.challenge-track,.challenge-start{padding:clamp(16px,3vw,32px);border-radius:18px;border:1px solid var(--border);background:var(--surface)}
+.challenge-page h2{margin:6px 0;font-size:clamp(21px,3vw,30px);letter-spacing:-.04em;overflow-wrap:anywhere}
+.challenge-page h3,.challenge-page p{margin:0}
+.ct-section{margin:20px 0 24px;border-block:1px solid var(--border);padding:16px 0}
+.ct-head,.ct-date,.ct-row,.ct-actions,.ct-date label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ct-head,.ct-row{justify-content:space-between}
+.ct-head{margin-bottom:8px}
+.ct-head h3{font-size:16px}
+.ct-head button,.ct-date button{color:var(--accent-strong)}
+.ct-date,.ct-date label{font-size:13px;color:var(--secondary)}
+.ct-section input{width:82px;font:inherit;padding:8px;border:1px solid var(--border-strong);border-radius:8px;color:var(--text);background:#101014;margin:0}
+.ct-date input{width:145px}
+.ct-row{margin-top:18px;gap:12px 24px}
+.ct-info{flex:1 1 230px;min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:8px;justify-content:space-between}
+.ct-info button{padding:0;white-space:normal;overflow-wrap:anywhere;text-align:left;font-weight:600}
+.ct-info button svg{width:13px;flex:none;color:var(--muted)}
+.ct-info progress{width:100%;height:6px;accent-color:#82dbba;--color:#82dbba}
+.ct-actions{font-size:14px;gap:6px}
+.ct-actions button{min-height:36px}
+.ct-help,.task-targets small,.focus-links small{font-size:12px;color:var(--secondary);line-height:1.5}
+.task-targets{padding:10px 0;font-size:13px}
+.task-targets summary{cursor:pointer;color:var(--accent-strong)}
+.task-targets small{display:block}
+.focus-links{position:relative;margin:16px auto 0;max-width:100%;text-align:left}
+.focus-links label,.composer .task-targets label,dialog .ct-restrict{display:flex;align-items:center;gap:9px;font-size:13px;margin:8px 0;overflow-wrap:anywhere}
+.focus-links input,.task-targets input[type=checkbox],dialog .ct-restrict input[type=checkbox]{margin:0;width:16px;height:16px;flex:none}
+.challenge-page small,.challenge-page p,.challenge-stats span{color:var(--secondary);font-size:13px;line-height:1.5;font-weight:450}
+.challenge-top,.challenge-controls,.challenge-start>.ui-button{display:flex;align-items:center;gap:12px;justify-content:space-between}
+.challenge-top>div,.challenge-start span{min-width:0}
+.challenge-top button{padding:10px}
+.challenge-stats{display:flex;gap:clamp(14px,5vw,64px);margin:22px 0}
+.challenge-stats b{display:block;color:var(--text);font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.challenge-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(36px,1fr));gap:6px;max-height:265px;overflow:auto;padding:3px}
+.challenge-grid button{display:grid;place-items:center;padding:0;white-space:nowrap;min-height:36px;font:inherit;font-size:12px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border);color:var(--secondary)}
+.challenge-grid button[aria-pressed=true]{background:#82dbba;color:#08291e}
+.challenge-grid button[aria-current],.challenge-grid button:enabled:hover{outline:2px solid var(--accent-strong);outline-offset:1px}
+.challenge-grid button:disabled{opacity:.42;cursor:default}
+.challenge-controls{justify-content:flex-start;flex-wrap:wrap;gap:8px;margin-top:22px}
+.challenge-controls button{min-height:40px}
+.challenge-start p{margin:8px 0 22px}
+.challenge-start p button{color:var(--accent-strong);font:inherit;display:inline;padding:0}
+.challenge-start>.ui-button{width:100%;padding:20px 4px;border-top:1px solid var(--border);border-radius:0;text-align:left;white-space:normal}
+.challenge-start>.ui-button:first-of-type{margin-top:20px}
+.challenge-start>.ui-button:last-child{padding-bottom:6px}
+.challenge-start>.ui-button:hover{color:var(--accent-strong)}
+.challenge-start>.ui-button>svg:first-child{color:var(--accent);width:22px;height:22px;flex:none}
+.challenge-start span{flex:1}
+.challenge-start strong{font-size:16px;font-weight:600}
+.challenge-start small{display:block;margin-top:4px}
+.challenge-start em{font-size:13px;font-style:normal;color:var(--secondary)}
+@media(max-width:550px){
+  .screen-challenges header{flex-wrap:wrap;gap:12px}
+  .challenge-start>.ui-button{gap:8px}
+  .challenge-start small{font-size:12px}
+  .challenge-stats span{font-size:12px}
+}

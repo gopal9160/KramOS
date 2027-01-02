@@ -1,14 +1,26 @@
-const lists=['tasks','projects','goals','routines','journals','journalDrafts','notes','focusLog']
+const lists=['tasks','projects','goals','routines','journals','journalDrafts','notes','focusLog','challenges']
 const history=/^habits\.(Sun|Mon|Tue|Wed|Thu|Fri|Sat) [A-Z][a-z]{2} \d\d \d{4}$/
 const validId=id=>Number.isSafeInteger(id)||(typeof id==='string'&&id.trim().length>0)
 const date=value=>typeof value==='string'&&/^\d{4}-\d\d-\d\d$/.test(value)&&
   Number.isFinite(Date.parse(value))&&new Date(value).toISOString().startsWith(value)
 const text=value=>typeof value==='string'
+const percentage=value=>Number.isInteger(value)&&value>=0&&value<=100
 const time=value=>text(value)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(value)
 const deadline=value=>text(value)&&date(value.slice(0,10))&&
   (value.length===10||value[10]==='T'&&time(value.slice(11)))
 const list=(value,test)=>Array.isArray(value)&&value.every(test)
 const checklist=item=>item&&validId(item.id)&&text(item.title)
+const amount=n=>Number.isFinite(n)&&n>0&&n<=9999999&&Math.round(n*100)/100===n
+function validTargets(row){
+  if(row.targets===undefined)return true
+  return list(row.targets,t=>checklist(t)&&!!t.title.trim()&&amount(t.goal)&&
+    (t.tracking===undefined||['tasks','hours','minutes','sessions','manual'].includes(t.tracking))&&
+    (t.linkedOnly===undefined||typeof t.linkedOnly==='boolean')&&
+    t.log&&typeof t.log==='object'&&!Array.isArray(t.log)&&
+    Object.entries(t.log).every(([d,n])=>date(d)&&d>=row.start&&
+      Date.parse(d)-Date.parse(row.start)<row.days*86400000&&amount(n)))&&
+    new Set(row.targets.map(t=>String(t.id))).size===row.targets.length
+}
 
 function validRow(key,row,existingWorkspace){
   if(!row||!validId(row.id))return false
@@ -16,6 +28,19 @@ function validRow(key,row,existingWorkspace){
     if(row[field]!=null&&!text(row[field]))return false
   }
   if(row.date&&!date(row.date))return false
+  if((key==='tasks'||key==='focusLog')&&row.targetLinks!==undefined&&!list(row.targetLinks,text))return false
+  if(key==='challenges')return text(row.title)&&!!row.title.trim()&&date(row.start)&&
+    Number.isInteger(row.days)&&row.days>=1&&row.days<=365&&
+    list(row.checks,d=>date(d)&&d>=row.start&&Date.parse(d)-Date.parse(row.start)<row.days*86400000)&&
+    new Set(row.checks).size===row.checks.length&&validTargets(row)
+  if((key==='goals'||key==='projects')&&row.term!=null&&!['short','long'].includes(row.term))return false
+  if(key==='goals'){
+    if(row.completedOn&&!date(row.completedOn)||row.progress!=null&&!percentage(row.progress))return false
+    if(row.resumeProgress!=null&&(!percentage(row.resumeProgress)||row.resumeProgress===100))return false
+    const log=row.progressLog
+    if(log!=null&&(typeof log!=='object'||Array.isArray(log)||
+      !Object.entries(log).every(([day,value])=>date(day)&&percentage(value))))return false
+  }
   if(key==='focusLog')return date(row.date)&&Number.isFinite(row.minutes)&&row.minutes>0
   if(key==='routines')return text(row.name)&&['Morning','Afternoon','Evening'].includes(row.routine)&&
     Number.isInteger(row.icon)&&row.icon>=0&&row.icon<7
@@ -45,6 +70,7 @@ export function validateBackup(file,{existingWorkspace=false}={}){
   if(file?.format!=='KramOS'||file.version!==1||!file.data)throw Error('Choose a KramOS backup file.')
   const {data}=file
   for(const key of lists){
+    if(key==='challenges'&&!Object.hasOwn(data,key))continue
     if(!list(data[key],row=>validRow(key,row,existingWorkspace))||new Set(data[key].map(row=>String(row.id))).size!==data[key].length)
       throw Error('Invalid '+key+' in backup.')
   }
@@ -60,6 +86,7 @@ export function validateBackup(file,{existingWorkspace=false}={}){
 export function backup(storage){
   const data={}
   for(const key of lists)data[key]=JSON.parse(storage.getItem('kram.'+key)??'[]')
+  if(!data.challenges.length)delete data.challenges
   for(const key of Object.keys(storage)){
     if(!key.startsWith('kram.'))continue
     const name=key.slice(5)

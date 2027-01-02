@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {PGlite} from '@electric-sql/pglite'
 import {database} from './server/workspaces.mjs'
 import {cloudHandler} from './server/cloud.mjs'
+import {supportInbox} from './server/account.mjs'
 import {googleAccounts,googleRedirect} from './server/google.mjs'
 
 // Simulate both identity providers. Use the production handler, a real
@@ -12,6 +13,8 @@ const db=new PGlite()
 await db.waitReady
 await db.exec(`CREATE SCHEMA neon_auth;
   CREATE TABLE neon_auth."user" (id text PRIMARY KEY,email text,"emailVerified" boolean);
+  CREATE TABLE neon_auth.session (owner text REFERENCES neon_auth."user"(id) ON DELETE CASCADE);
+  CREATE TABLE neon_auth.account (owner text REFERENCES neon_auth."user"(id) ON DELETE CASCADE);
   INSERT INTO neon_auth."user" VALUES ('owner@example.invalid','owner@example.invalid',true)`)
 const server=await preview({preview:{host:'127.0.0.1',port:4196}})
 const origin=new URL(server.resolvedUrls.local[0]).origin
@@ -24,7 +27,8 @@ const auth=async(_,request,path)=>{
   if(path==='sign-in/email-otp'){
     const {email,otp}=await request.json()
     if(otp!=='123456')return Response.json({},{status:400})
-    return Response.json({},{headers:{'Set-Cookie':token+'='+email+'; Path=/; Secure; HttpOnly; Max-Age=600'}})
+    await db.query('INSERT INTO neon_auth."user" VALUES ($1,$1,true) ON CONFLICT DO NOTHING',[email])
+    return Response.json({user:{id:email,email,emailVerified:true}},{headers:{'Set-Cookie':token+'='+email+'; Path=/; Secure; HttpOnly; Max-Age=600'}})
   }
   if(path==='sign-out')return Response.json({success:true})
   const email=request.headers.get('cookie').split('=').at(-1)
@@ -55,6 +59,9 @@ const calendar={
   }
 }
 const cloudConfig={origin,workspace,auth,authUrl:'https://invalid.example',google,
+  supportEmail:'owner@example.invalid',
+  support:supportInbox(async(q,args)=>(await db.query(q,args)).rows),
+  deletionEnabled:async()=>true,
   calendar,
   googleClientId:'test',verify:async(credential,clientId,nonce)=>
     credential==='test-'+nonce&&clientId==='test'?{subject:'google-test',email:'owner@example.invalid'}:null}
@@ -105,6 +112,7 @@ async function device(width,sameTab=false){
     await route.fulfill({status:response.status,headers:heads,body:await response.text()})
   })
   await p.goto(origin)
+  await p.click('.welcome-copy .mint')
   await p.waitForSelector('.spotlight')
   return p
 }
@@ -287,6 +295,57 @@ try{
   await login(b,'second@example.invalid')
   await b.waitForSelector('.journal-home')
   assert.equal(await b.locator('.archive-card').count(),0)
+  await b.goto(origin+'/#settings')
+  await b.waitForSelector('.settings-person:has-text("second@example.invalid")')
+  const inboxRequest=(email,action,reference)=>cloud(new Request(origin+'/api/cloud',{method:'POST',
+    headers:{origin,'content-type':'application/json',cookie:token+'='+email},
+    body:JSON.stringify({action,account:email,reference})}))
+  assert.equal((await inboxRequest('second@example.invalid','inbox')).status,403)
+  await b.click('.settings-page button:has-text("Sync now")')
+  await b.click('.settings-page button:has-text("Manage account")')
+  await b.waitForSelector('dialog button:has-text("Sign out")')
+  await b.keyboard.press('Escape')
+  await b.waitForSelector('dialog',{state:'hidden'})
+  await b.fill('#workspace-name','Temporary workspace')
+  await b.click('.settings-actions button')
+  await b.waitForSelector('.settings-row strong:has-text("Synced")')
+  await google.signIn({subject:'temporary',email:'second@example.invalid'})
+  await db.exec("INSERT INTO neon_auth.session VALUES ('second@example.invalid'); INSERT INTO neon_auth.account VALUES ('second@example.invalid')")
+  assert.equal(await google.erase({id:'second@example.invalid',email:'second@example.invalid'},'owner@example.invalid',1),false)
+  await db.exec("CREATE TABLE kramos.calendar_links(owner_id text PRIMARY KEY); INSERT INTO kramos.calendar_links VALUES ('second@example.invalid'),('owner@example.invalid')")
+  await b.click('.settings-group .erase')
+  await b.click('.erase-form .erase')
+  await b.fill('.erase-form [name=otp]','000000')
+  await b.fill('.erase-form [name=confirm]','DELETE')
+  await b.click('.erase-form .erase')
+  await b.waitForSelector('.erase-form [role=alert]:has-text("Invalid")')
+  assert.ok((await workspace('second@example.invalid',-1)).revision)
+  await b.fill('.erase-form [name=otp]','123456')
+  await b.click('.erase-form .erase')
+  await b.waitForSelector('.welcome-copy')
+  assert.equal((await workspace('second@example.invalid',-1)).revision,0)
+  assert.deepEqual((await db.query('SELECT id FROM neon_auth."user"')).rows,[{id:'owner@example.invalid'}])
+  assert.equal((await db.query('SELECT * FROM neon_auth.session UNION ALL SELECT * FROM neon_auth.account')).rows.length,0)
+  assert.deepEqual((await db.query('SELECT owner_id FROM kramos.calendar_links')).rows,[{owner_id:'owner@example.invalid'}])
+  assert.equal((await db.query("SELECT * FROM kramos.google_sessions WHERE subject='temporary'")).rows.length,0)
+  assert.ok((await workspace('owner@example.invalid',-1)).revision)
+  await b.click('footer a[href="#terms"]')
+  await b.waitForSelector('.welcome-data h1:has-text("Terms of use")')
+  await b.click('footer a[href="#contact"]')
+  await b.fill('.contact-form textarea','Test request')
+  await b.click('.contact-form button')
+  await b.waitForSelector('.welcome-data code')
+  assert.deepEqual((await db.query('SELECT message,reply FROM kramos.support')).rows,[{message:'Test request',reply:null}])
+  const reference=await b.textContent('.welcome-data code')
+  assert.equal((await inboxRequest('second@example.invalid','close-request',reference)).status,403)
+  await a.goto(origin+'/#settings')
+  await a.click('button:has-text("Open inbox")')
+  await a.waitForSelector('.inbox-item:has-text("Test request")')
+  a.once('dialog',dialog=>dialog.accept())
+  await a.click('button:has-text("Close and delete")')
+  await a.waitForSelector('text=No open requests')
+  assert.equal((await db.query('SELECT * FROM kramos.support')).rows.length,0)
+  console.log('Verified deletion, invalid code, account isolation, terms and guest feedback passed')
   assert.deepEqual(errors,[])
   console.log('Email ⇄ Google, opt-in import, mobile sync, journal persistence, logout and account separation passed')
 }finally{

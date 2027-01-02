@@ -1,0 +1,82 @@
+import {chromium} from 'playwright-core'
+import {preview} from 'vite'
+import {mkdir} from 'node:fs/promises'
+import assert from 'node:assert/strict'
+
+const server=await preview({build:{outDir:process.env.KRAMOS_PREVIEW_DIR||'dist'},preview:{host:'127.0.0.1',port:4197}})
+const browser=await chromium.launch({channel:'msedge'})
+try{
+  const url=server.resolvedUrls.local[0]
+  const p=await browser.newPage({reducedMotion:'reduce'})
+  const errors=[],calls=[]
+  p.on('pageerror',e=>errors.push(e.message))
+  await p.route('**/api/cloud',route=>{
+    calls.push(route.request().postDataJSON().action)
+    return route.fulfill({json:{enabled:false}})
+  })
+  await mkdir('.checks',{recursive:true})
+  await p.goto(url)
+  await p.waitForSelector('.welcome-copy')
+  await p.evaluate(()=>document.fonts.ready)
+  for(const width of [1440,1024,820,390,320]){
+    await p.setViewportSize({width,height:880})
+    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+    if(width===1440||width===390)await p.screenshot({path:'.checks/welcome-'+width+'.png',fullPage:true})
+  }
+  await p.click('.sample-plan button')
+  await p.getByText('Your call stays at four.').waitFor()
+  assert.deepEqual(await p.evaluate(()=>JSON.parse(localStorage.getItem('kram.tasks'))),[])
+  assert.deepEqual(calls,[])
+  await p.click('.welcome footer a[href="#privacy"]')
+  await p.waitForSelector('.welcome-data')
+  await p.click('.welcome-data a[href="#welcome"]')
+  for(const name of ['Sign in','Sign up']){
+    await p.getByRole('button',{name,exact:true}).click()
+    await p.getByLabel('Email',{exact:true}).waitFor()
+    if(name==='Sign in')await p.keyboard.press('Escape')
+    else await p.click('.guest-route')
+    await p.waitForSelector('dialog',{state:'hidden'})
+  }
+  await p.fill('[aria-label="First priority"]','My first real task')
+  await p.keyboard.press('Enter')
+  await p.waitForSelector('.rank')
+  await p.goto(url)
+  await p.waitForSelector('.rank')
+  assert.match(await p.innerText('.spotlight'),/My first real task/)
+  await p.evaluate(()=>localStorage.removeItem('kramos.started'))
+  await p.reload()
+  await p.waitForSelector('.rank')
+  await p.goto(url+'#welcome')
+  await p.waitForSelector('.welcome-copy')
+  await p.click('.welcome-copy .mint')
+  await p.waitForSelector('.rank')
+  await p.goBack()
+  await p.waitForSelector('.welcome-copy')
+  await p.goForward()
+  await p.waitForSelector('.rank')
+  await p.click('.identity')
+  await p.click('dialog a[href="#welcome"]')
+  await p.waitForSelector('.welcome-copy')
+  await p.click('.welcome-copy .mint')
+  await p.waitForSelector('.rank')
+  await p.setViewportSize({width:1280,height:900})
+  await p.click('a[href="#settings"]')
+  await p.fill('#workspace-name','Studio')
+  await p.click('.settings-actions button')
+  await p.locator('.settings-page select').first().selectOption('focus')
+  await p.locator('.settings-page select').last().selectOption('45')
+  await p.screenshot({path:'.checks/settings.png'})
+  await p.setViewportSize({width:320,height:820})
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await p.goto(url)
+  await p.waitForSelector('button[aria-pressed="true"]:has-text("45 min")')
+  await p.goto(url+'#settings')
+  assert.equal(await p.inputValue('#workspace-name'),'Studio')
+  await p.click('.settings-page .mint')
+  await p.waitForSelector('dialog')
+  assert.deepEqual(errors,[])
+  console.log('Landing, example isolation, guest access, optional auth and returning workspaces passed')
+}finally{
+  await browser.close()
+  server.httpServer.close()
+}

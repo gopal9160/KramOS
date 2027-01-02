@@ -8,13 +8,14 @@
     "lucide-react": "^1.91.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "twitter-text": "^3.1.0",
     "vite": "^6.4.6"
   },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "test": "node --test src/*.test.mjs",
-    "test:browser": "node test.mjs && node schedule.test.mjs && node journal.test.mjs && node tools.test.mjs && node cloud.test.mjs && node workflows.test.mjs"
+    "test:browser": "node welcome.test.mjs && node test.mjs && node schedule.test.mjs && node journal.test.mjs && node tools.test.mjs && node cloud.test.mjs && node workflows.test.mjs && node report.test.mjs"
   },
   "name": "kramos",
   "private": true,

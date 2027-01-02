@@ -114,6 +114,26 @@ export function googleAccounts(query){
       const [link]=await query('SELECT owner_id FROM kramos.google_accounts WHERE email=$1',[user.email.toLowerCase()])
       return link?.owner_id?.startsWith('google:')?link.owner_id:user.id
     },
+    async erase(user,authId,revision){
+      await ready()
+      const [calendar]=await query("SELECT to_regclass('kramos.calendar_links') IS NOT NULL AS present")
+      const cleanup=calendar.present?'calendar AS (DELETE FROM kramos.calendar_links WHERE owner_id IN (SELECT owner FROM removed)),':''
+      // All deletes depend on the same verified identity. Any constraint error rolls back the entire statement.
+      const rows=await query(`WITH current_work AS (
+        SELECT revision FROM kramos.workspaces WHERE owner_id=$1 FOR UPDATE
+      ), removed AS (
+        DELETE FROM neon_auth."user" u WHERE u.id::text=$2 AND lower(u.email)=$3 AND u."emailVerified"=true
+        AND coalesce((SELECT owner_id FROM kramos.google_accounts WHERE email=$3),u.id::text)=$1
+        AND coalesce((SELECT revision FROM current_work),0)=$4
+        RETURNING $1::text AS owner
+      ), ${cleanup} sessions AS (
+        DELETE FROM kramos.google_sessions WHERE subject IN
+          (SELECT subject FROM kramos.google_accounts WHERE owner_id IN (SELECT owner FROM removed))
+      ), accounts AS (DELETE FROM kramos.google_accounts WHERE owner_id IN (SELECT owner FROM removed)),
+      work AS (DELETE FROM kramos.workspaces WHERE owner_id IN (SELECT owner FROM removed))
+      SELECT owner FROM removed`,[user.id,authId,user.email.toLowerCase(),revision])
+      return rows.length===1
+    },
     async revoke(token){
       await ready()
       await query('DELETE FROM kramos.google_sessions WHERE token_hash=$1',[digest(token)])

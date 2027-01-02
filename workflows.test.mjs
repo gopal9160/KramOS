@@ -11,7 +11,7 @@ try{
   page.setDefaultTimeout(10000)
   page.on('pageerror',e=>errors.push(e.message))
   await page.clock.setFixedTime(new Date(2026,11,17,10,0))
-  await page.goto(url)
+  await page.goto(url+'#today')
   await page.waitForSelector('.spotlight')
   await page.click('.day-head button')
   await page.fill('.quick-title','Plan the launch')
@@ -65,7 +65,7 @@ try{
   const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('kram.tasks')).find(t=>t.id==='inbox'))
   assert.deepEqual([saved.date,saved.time],['',''])
   const overflow=[]
-  for(const route of ['today','tasks','projects','calendar','focus','goals','habits','journals','insights','workspace']){
+  for(const route of ['today','tasks','projects','calendar','focus','goals','challenges','habits','journals','insights','settings','workspace']){
     await page.click('nav a[href="#'+route+'"]')
     await page.waitForSelector('.screen-'+route)
     for(const width of [320,390,768,1024,1440]){
@@ -96,7 +96,7 @@ try{
   await page.waitForSelector('.focus-stat:has-text("25 focused minutes")')
   assert.deepEqual(errors,[])
   assert.deepEqual(overflow,[])
-  console.log('Rescue, touch deletion, Inbox edits, meeting times, daily rollover, focus timer and all ten pages at five widths passed')
+  console.log('Rescue, touch deletion, Inbox edits, meeting times, daily rollover, focus timer and all twelve pages at five widths passed')
 }finally{
   await browser.close()
   server.httpServer.close()

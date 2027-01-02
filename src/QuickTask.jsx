@@ -14,7 +14,7 @@ function displayTime(time){
   return (hour%12||12)+(min?':'+String(min).padStart(2,'0'):'')+(hour>=12?' pm':' am')
 }
 
-export default function QuickTask({item,series,editSeries,projects,tasks,items,setItems,now,remove}){
+export default function QuickTask({item,series,editSeries,projects,tasks,items,setItems,now,remove,targetOptions=[]}){
   const editing=item.id!=null
   const [raw,type]=useState(item.title||'')
   const [literal,keep]=useState(false)
@@ -30,6 +30,8 @@ export default function QuickTask({item,series,editSeries,projects,tasks,items,s
   const parsed=editing||literal?{title:raw.trim()}:parseTask(raw)
   const priority=chosenPriority??parsed.priority??item.priority??'P2'
   const today=iso(now), tomorrow=iso(shift(now,1))
+  const links=targetOptions.filter(o=>(o.mode==='tasks'||o.linkedOnly)&&
+    (o.end>=today||item.targetLinks?.includes(o.key)))
   const date=manual.date??(parsed.day==='tomorrow'?tomorrow:parsed.day?today:item.date??(editing?'':today))
   const nextQuarter=Math.min(1439,Math.ceil((now.getHours()*60+now.getMinutes()+1)/15)*15)
   const suggestion=date&&date!==today?'09:00':[Math.floor(nextQuarter/60),nextQuarter%60].map(n=>String(n).padStart(2,'0')).join(':')
@@ -127,6 +129,13 @@ export default function QuickTask({item,series,editSeries,projects,tasks,items,s
       </>}
       {panel==='priority'&&['High','Normal','Low'].map((name,i)=>option(name,priority==='P'+(i+1),()=>setPriority('P'+(i+1))))}
     </div>}
+    {!!links.length&&<details className="task-targets">
+      <summary>Challenge targets</summary>
+      {links.map(o=><label key={o.key}>
+        <input type="checkbox" name="targetLinks" value={o.key} defaultChecked={item.targetLinks?.includes(o.key)}/>
+        <span>{o.label}<small>{o.mode==='tasks'?'+1 when completed':'Focus '+o.mode+' on this task'}</small></span>
+      </label>)}
+    </details>}
     <div className="extras">
       <Button type="button" aria-pressed={meeting} onClick={()=>{setMeeting(!meeting);open(!meeting&&!time?'time':'')}}><Video/>Meeting</Button>
       {meeting&&<input type="hidden" name="meeting" value="on"/>}

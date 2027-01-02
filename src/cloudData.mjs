@@ -20,6 +20,8 @@ export function validateWorkspace(data){
   validateBackup({format:'KramOS',version:1,data:rest},{existingWorkspace:true})
   if(focusSession!=null){
     const {id,title,minutes,end,seconds}=focusSession
+    if(focusSession.targetLinks!==undefined&&(!Array.isArray(focusSession.targetLinks)||
+      !focusSession.targetLinks.every(key=>typeof key==='string')))throw Error('Invalid timer targets')
     if(typeof id!=='string'||typeof title!=='string'||!Number.isFinite(minutes)||minutes<=0||
       (end==null?!Number.isFinite(seconds):!Number.isFinite(end)||!Number.isFinite(new Date(end).getTime())))
       throw Error('Invalid timer')

@@ -3,6 +3,16 @@
   display:flex;align-items:center;gap:12px
 }
 .day-date{display:grid;gap:4px}
+.today-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.report-open{min-height:38px;justify-content:center;white-space:nowrap}
+.goals-shell .day-line .meter{--color:var(--accent);margin-left:auto;flex-shrink:0}
+@media(max-width:620px){
+  .today-actions .report-open{width:38px;padding:0}
+  .today-actions .report-open span{display:none}
+  .today-actions{gap:5px}
+  .goals-shell .day-line .meter{width:auto}
+  .goals-shell .day-line .meter progress{display:none}
+}
 .day-date>div{align-items:baseline;gap:14px;flex-wrap:wrap}
 .day-date time,.list-title small,.list-title a,.day-line small,.day-link,.focus-room p,.report p,.empty-list{
   font-size:13px;color:var(--muted)
@@ -19,9 +29,7 @@
 }
 .spotlight:before,.focus-room:before{
   content:'';position:absolute;inset:0;z-index:-1;
-  background:linear-gradient(96deg,#0c0d11 0%,#0c0d11e8 28%,#0d0f148f 56%,#0c0d111a 92%),
-    radial-gradient(ellipse 60% 75% at 8% 100%,rgba(122,162,247,0.12),transparent 65%),
-    url('./covers.png') 0 18% / 201% auto no-repeat
+  background:linear-gradient(96deg,#0c0d11f7 0%,#0c0d11db 28%,#0d0f148f 56%,#0c0d111a 92%)
 }
 .spot-tag,.focus-label{
   display:inline-flex;align-items:center;gap:6px;margin-bottom:12px;
@@ -261,7 +269,7 @@
   .day-head .secondary{padding:8px 12px;white-space:nowrap;flex:none}
   .spotlight{padding:24px;min-height:216px;border-radius:16px}
   .spotlight h2{font-size:25px;max-width:100%}
-  .spotlight:before{background:linear-gradient(90deg,#0c0d11f2,#0c0d1199),url('./covers.png') 0 0 / 202% 202%}
+  .spotlight:before{background:linear-gradient(90deg,#0c0d11ef,#0c0d1177)}
   .spotlight form input:not([type=checkbox]){font-size:16px;padding:8px 12px}
   .focus-room{padding:32px 18px}
   .focus-room strong{font-size:52px}

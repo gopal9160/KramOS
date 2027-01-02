@@ -2,6 +2,8 @@
 
 A browser-based daily planner built with React, Vite, Framer Motion, Lucide and Inter.
 
+First visits open the landing page. Returning planners go directly to their work. Use [Welcome](http://127.0.0.1:5174/#welcome) to preview the first visit or [the storage guide](http://127.0.0.1:5174/#privacy) to review guest and account behavior. See the [public launch checklist](LAUNCH.md) before publishing.
+
 ## Run locally
 
 Use Node 22 and npm. On Windows, use `npm.cmd` if PowerShell blocks npm scripts.

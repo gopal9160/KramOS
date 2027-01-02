@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react'
-import {Sun,Target,Layers,CalendarDays,Repeat2,BookOpen,ChartNoAxesColumn,Headphones,
+import {Settings,Sun,Target,Layers,CalendarDays,Repeat2,BookOpen,ChartNoAxesColumn,Headphones,Share2,Flag,
   ListChecks,LayoutGrid,Plus,Check,ArrowUpRight,Play,Pause,RotateCcw,ChevronRight,Clock3,Feather,Zap,Flame} from 'lucide-react'
 import {useReducedMotion} from 'framer-motion'
 import {iso,shift,Priority} from './Calendar'
@@ -10,16 +10,20 @@ import {eventColor,labelTime,segments} from './schedule.mjs'
 import {useGoogleCalendar} from './GoogleCalendar'
 import {blockers} from './mission.mjs'
 import {Meter} from './Panel'
+import {termName,progressOf} from './goalProgress.mjs'
+import {focusLinks} from './challenges.mjs'
+import TodayBanner from './TodayBanner.jsx'
+import {useAccount} from './accountState'
 import './today.css'
 
 export const pages={
   today:['Today',Sun],tasks:['Tasks',ListChecks],calendar:['Calendar',CalendarDays],focus:['Focus',Headphones],
-  goals:['Goals',Target],projects:['Projects',Layers],habits:['Habits',Repeat2],journals:['Journal',BookOpen],
-  insights:['Insights',ChartNoAxesColumn],workspace:['Workspace',LayoutGrid]
+  goals:['Goals',Target],challenges:['Challenges',Flag],projects:['Projects',Layers],habits:['Habits',Repeat2],journals:['Journal',BookOpen],
+  insights:['Insights',ChartNoAxesColumn],workspace:['Workspace',LayoutGrid],settings:['Settings',Settings]
 }
 import {Card,Button,Chip,RingMeter,AnimatePresence,motion,smoothEase,gentleSpring} from './ui'
 
-export function useFocus(){
+export function useFocus(options){
   const [session,set]=useSaved('focusSession',null)
   const [log,save]=useSaved('focusLog',[])
   const [,tick]=useState(0)
@@ -34,13 +38,15 @@ export function useFocus(){
   },[session])
   useEffect(()=>{
     if(!session?.end||remaining>0) return
-    if(!log.some(l=>l.id===session.id)) save([...log,{id:session.id,date:iso(new Date(session.end)),minutes:session.minutes}])
+    if(!log.some(l=>l.id===session.id)) save([...log,{id:session.id,date:iso(new Date(session.end)),minutes:session.minutes,
+      ...(session.targetLinks?.length?{targetLinks:session.targetLinks}:{})}])
     set(null)
   },[remaining,session])
-  function start(task,minutes=25){
+  function start(task,minutes=25,targetLinks=focusLinks(options,task)){
     if(!session){
       const now=Date.now()
-      set({id:crypto.randomUUID(),taskId:task?.id,title:task?.title||'Open focus',minutes,end:now+minutes*60000})
+      set({id:crypto.randomUUID(),taskId:task?.id,title:task?.title||'Open focus',minutes,end:now+minutes*60000,
+        ...(targetLinks.length?{targetLinks}:{})})
     }
     location.hash='focus'
   }
@@ -49,7 +55,7 @@ export function useFocus(){
     if(!seconds){tick(n=>n+1);return}
     set(session.end?{...session,end:null,seconds}:{...session,end:Date.now()+seconds*1000})
   }
-  return {session,start,pause,reset:()=>set(null),log,remaining}
+  return {session,start,pause,reset:()=>set(null),log,remaining,options}
 }
 
 function Round({done,onClick,title}){
@@ -97,7 +103,14 @@ function SchedulePreview({google,tasks,today,yesterday,minute}){
   </Card>
 }
 
-export function Today({now,tasks,daily,check,toggle,edit,focus,startJournal,rescue,undo,capture,prioritize}){
+export function ReportButton({edit}){
+  return <Button className="outline report-open" aria-label="Daily report" title="Daily report" onClick={()=>edit('Report')}>
+    <Share2/><span>Daily report</span>
+  </Button>
+}
+
+export function Today({now,tasks,daily,check,toggle,edit,focus,startJournal,rescue,undo,capture,prioritize,focusMinutes=25}){
+  const {user}=useAccount()
   const reduce=useReducedMotion()
   const today=iso(now)
   const minute=now.getHours()*60+now.getMinutes()
@@ -132,10 +145,13 @@ export function Today({now,tasks,daily,check,toggle,edit,focus,startJournal,resc
           <time dateTime={today}>{now.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}</time>
         </div>
       </div>
-      <Button className="secondary quick-add" onClick={add}><Plus/>Add task <kbd>Alt N</kbd></Button>
+      <div className="today-actions">
+        <Button className="secondary quick-add" onClick={add}><Plus/>Add task <kbd>Alt N</kbd></Button>
+        <ReportButton edit={edit}/>
+      </div>
     </div>
 
-    <Card className="spotlight" delay={0.03}>
+    <TodayBanner key={user?.id||'guest'} account={user?.id||'guest'}>
       <span className="spot-tag">{focus.session?(focus.session.end?'Active focus':'Focus paused'):upcoming?'Up next':appointment?'On now':task?'Recommended now':rows.some(r=>!r.done)?'Action needed':rows.length?'Complete':'Get started'}</span>
       <h2>{focus.session?.title||appointment?.title||task?.title||(rows.some(r=>!r.done)?'Finish the blocking tasks first':rows.length?'You’re all caught up':'What matters today?')}</h2>
       {focus.session?<a className="mint" href="#focus">Return to focus <ArrowUpRight/></a>:appointment?<>
@@ -145,7 +161,7 @@ export function Today({now,tasks,daily,check,toggle,edit,focus,startJournal,resc
         <p><Clock3/>{task.duration||30} min <i/> {upcoming?'Up next at '+labelTime(minutes(task.time)):reason}</p>
         <div className="spot-actions">
           {upcoming?<Button className="mint" onClick={()=>edit('Task',task)}>View task</Button>:<>
-            <Button className="mint" onClick={()=>focus.start(task,Math.min(25,task.duration||30))}><Play/>Start focus</Button>
+            <Button className="mint" onClick={()=>focus.start(task,Math.min(focusMinutes,task.duration||focusMinutes))}><Play/>Start focus</Button>
             <Button onClick={()=>toggle(task)}><Check/>Done</Button></>}
         </div>
       </>:rows.some(r=>!r.done)?<a className="mint" href="#tasks">Review tasks <ArrowUpRight/></a>:
@@ -155,7 +171,7 @@ export function Today({now,tasks,daily,check,toggle,edit,focus,startJournal,resc
           capture(draft.trim())
           type('')
         }}><input aria-label="First priority" placeholder="Your first task" required value={draft} onChange={e=>type(e.target.value)}/><Button className="mint">Add</Button></form>}
-    </Card>
+    </TodayBanner>
 
     <div className="pulse-strip" aria-label="Daily overview">
       <Card className="pulse-card" delay={0.06}>
@@ -236,11 +252,14 @@ export function Today({now,tasks,daily,check,toggle,edit,focus,startJournal,resc
   </div>
 }
 
-export function Focus({focus,tasks,now}){
+export function Focus({focus,tasks,now,focusMinutes=25}){
   const reduce=useReducedMotion()
-  const [length,choose]=useState(25)
+  const [length,choose]=useState(focusMinutes)
   const {task}=nextAction(tasks,iso(now),now.getHours()*60+now.getMinutes())
   const {session,remaining}=focus
+  const [skipped,skip]=useState([])
+  const links=session?session.targetLinks||[]:focusLinks(focus.options,task)
+  const linked=focus.options.filter(o=>links.includes(o.key)&&o.start<=iso(now)&&iso(now)<=o.end)
   const seconds=session?remaining:length*60
   const totalSeconds=session?session.minutes*60:length*60
   const progress=totalSeconds>0?Math.min(1,Math.max(0,1-seconds/totalSeconds)):0
@@ -268,7 +287,12 @@ export function Focus({focus,tasks,now}){
     <div className="focus-controls">{session?<><Button className="mint" onClick={focus.pause}>{session.end?<><Pause/>Pause</>:<><Play/>Resume</>}</Button>
       <Button onClick={focus.reset}><RotateCcw/>End session</Button></>:<>
       {[15,25,45].map(n=><Chip key={n} aria-pressed={length===n} onClick={()=>choose(n)}>{n} min</Chip>)}
-      <Button className="mint" onClick={()=>focus.start(task,length)}><Play/>Start focus</Button></>}</div>
+      <Button className="mint" onClick={()=>{focus.start(task,length,links.filter(k=>!skipped.includes(k)));skip([])}}><Play/>Start focus</Button></>}</div>
+    {!!linked.length&&<div className="focus-links">
+      <small>Counts toward</small>
+      {linked.map(o=><label key={o.key}>{!session&&<input type="checkbox" checked={!skipped.includes(o.key)}
+        onChange={e=>skip(e.target.checked?skipped.filter(k=>k!==o.key):[...skipped,o.key])}/>}{o.label}</label>)}
+    </div>}
     <p className="focus-stat"><Flame/>{todayMin} focused minutes today</p>
   </Card>
 }
@@ -350,13 +374,14 @@ export function Goals({projects,goals,tasks,edit,toggle}){
       <div className="list-title"><h3>Personal goals</h3><small>{goals.filter(g=>g.done).length} of {goals.length} done</small></div>
       {!goals.length&&<p className="empty-list">Set a goal to track something you want to finish.</p>}
       {goals.map(g=><div key={g.id} className={'day-line'+(g.done?' is-done':'')}><Round title={g.title} done={g.done} onClick={()=>toggle(g)}/>
-        <Button className={g.done?'finished':''} onClick={()=>edit('Goal',g)}>{g.title}</Button></div>)}
+        <Button className={'goal-name'+(g.done?' finished':'')} onClick={()=>edit('Goal',g)}>{g.title}<small>{termName(g.term)}</small></Button>
+        <span className="meter">{progressOf(g)}%<progress max="100" value={progressOf(g)}/></span></div>)}
     </Card>
     <Card className="report bento-panel" delay={0.1}>
       <div className="list-title"><h3>Project goals</h3><small>{linked.length} linked</small></div>
       {!linked.length&&<p className="empty-list">Add a goal to a project to see how its tasks are progressing.</p>}
       {linked.map(p=><div className="day-line" key={p.id}>
-        <Button className="goal-name" onClick={()=>edit('Project',p)}>{p.goal}<small>{p.name}</small></Button>
+        <Button className="goal-name" onClick={()=>edit('Project',p)}>{p.goal}<small>{p.name} · {termName(p.term||'long')}</small></Button>
         <Meter rows={tasks.filter(t=>t.project===p.id)} color="var(--mint)"/>
       </div>)}
       <a className="day-link" href="#projects">Manage projects <ChevronRight/></a>

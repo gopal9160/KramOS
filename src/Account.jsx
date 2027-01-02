@@ -28,7 +28,7 @@ function readLoginReturn(){
   const page=sessionStorage.getItem(returnPage)
   sessionStorage.removeItem(returnPage)
   url.searchParams.delete('login')
-  if(page&&/^#[a-z]+$/.test(page))url.hash=page
+  if(page&&/^#[a-z]+$/.test(page))url.hash=['#welcome','#privacy'].includes(page)?'#today':page
   history.replaceState(history.state,'',url)
   return result
 }
@@ -51,6 +51,7 @@ export function AccountProvider({children}){
   const [loading,load]=useState(()=>returned==='success'||!!localStorage.getItem(sessionHint))
   const [account,set]=useState(()=>Object.hasOwn(loginMessages,returned)?{prompt:true,loginError:loginMessages[returned]}:null)
   const [status,update]=useState('')
+  const [lastSynced,stamp]=useState(null)
   const calendarSync=useCalendarSync(account,call)
   const [failed,fail]=useState(false)
   useEffect(()=>{
@@ -79,6 +80,7 @@ export function AccountProvider({children}){
             return response
           },
           notify:(value,remote)=>{
+            if(value==='Synced')stamp(Date.now())
             update(value)
             if(remote)publishRemote()
             if(value==='Sign in again'&&!sync.dirty){
@@ -89,6 +91,7 @@ export function AccountProvider({children}){
           }
         })
         bindWorkspace(sync)
+        stamp(Date.now())
         update(sync.status)
         set({user,sync,prompt:!initial.revision&&hasWork(browserData()??{})})
         load(false)
@@ -125,7 +128,7 @@ export function AccountProvider({children}){
         location.reload()
       }}>Retry</Button></>}
   </div>
-  return <Account.Provider value={{...account,status,calendarSync}}>{children}</Account.Provider>
+  return <Account.Provider value={{...account,status,calendarSync,lastSynced}}>{children}</Account.Provider>
 }
 
 export function AccountButton({open}){
@@ -208,6 +211,7 @@ function SignIn({user,sync,loginError}){
   function finish(){
     localStorage.setItem(sessionHint,crypto.randomUUID())
     if(user)return sync.flush(true)
+    if(['#welcome','#privacy'].includes(location.hash))history.replaceState(null,'','#today')
     location.reload()
   }
   async function login(credential){
@@ -252,7 +256,8 @@ function SignIn({user,sync,loginError}){
     }finally{wait(false)}
   }
   return <form className="cloud-form" onSubmit={submit}>
-    <p>{sent?'Enter the one-time code sent to '+address+'.':'Use the same email on every device to open your workspace.'}</p>
+    <small>By continuing you agree to the <a href="#terms" target="_blank" rel="noreferrer">terms</a>. See our <a href="#privacy" target="_blank" rel="noreferrer">privacy policy</a>.</small>
+    <p>{sent?'Enter the one-time code sent to '+address+'.':'Use Google or a code sent to your email. Your first sign-in creates an account. You choose whether to import work from this browser.'}</p>
     {!sent&&!busy&&<GoogleButton login={login} reauth={!!user}/>}
     {sent?<label>Verification code<input key="otp" autoFocus name="otp" required autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{4,10}" maxLength={10}/></label>:
       <label>Email<input key="email" type="email" autoFocus required autoComplete="email" maxLength={254} readOnly={!!user} value={address} onChange={e=>set(e.target.value)}/></label>}
@@ -311,5 +316,6 @@ export function AccountPanel({close}){
     </>}
     {error&&<p role="alert">{error}</p>}
     <Button onClick={logout} disabled={busy||sync.dirty}><LogOut/>Sign out</Button>
+    <a href="#contact" onClick={close}>Contact and feedback</a>
   </div>
 }

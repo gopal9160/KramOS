@@ -11,7 +11,7 @@ import {Trash2,Columns3} from 'lucide-react'
 import {Board,Checklist,Milestones} from './Mission.jsx'
 import QuickTask from './QuickTask'
 import {Journal,JournalEditor,entryTitle,todaysEntry} from './Journal'
-import {Plus} from 'lucide-react'
+import {Plus,ArrowUpRight} from 'lucide-react'
 import {createsCycle,movementError,withStage,blockers} from './mission.mjs'
 import Panel,{Add,Meter} from './Panel'
 import Calendar,{iso,shift,Priority} from './Calendar'
@@ -20,18 +20,26 @@ import Rescue from './Rescue.jsx'
 import portrait from './portrait.png'
 import './workspace.css'
 import './quick.css'
-import {Today,Goals,Insights,Focus,useFocus,pages} from './Today.jsx'
+import {Today,Goals,Insights,Focus,useFocus,pages,ReportButton} from './Today.jsx'
 import './motion.css'
 import {deleteScheduled} from './repeat.mjs'
 import {taskList} from './today.mjs'
 import {labelTime} from './schedule.mjs'
 import {minutes} from './rescue.mjs'
 import {parseTask} from './quick.mjs'
+import Settings,{preferences} from './Settings'
 import {WorkspaceSearch,Backups} from './Tools'
 import './tools.css'
 import {AccountProvider,AccountButton,AccountPanel} from './Account'
 import './navigation.css'
 import {useAccount} from './accountState'
+import Welcome from './Welcome.jsx'
+import {hasWork,snapshot} from './cloudData.mjs'
+import {updateGoal,progressOf,toggleGoal} from './goalProgress.mjs'
+import Challenges,{TrackingFields} from './Challenges.jsx'
+import {checkDay,logTarget,automaticProgress,targetOptions} from './challenges.mjs'
+
+const DailyReport=React.lazy(()=>import('./DailyReport.jsx'))
 
 const routines=['Morning','Afternoon','Evening']
 const symbols=[Sunrise,BookOpen,Code,Coffee,Laptop,Target,Moon]
@@ -51,10 +59,14 @@ function upsert(items,item){
 
 function Workspace(){
   const {prompt,user,sync,calendarSync}=useAccount()
-  const route=()=>Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):location.hash?'workspace':'today'
+  const [defaults,setDefaults]=useState(()=>preferences(user))
+  const focusMinutes=defaults.minutes
+  const route=()=>Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):location.hash?'workspace':preferences(user).home
   const [page,navigate]=useState(route)
-  const focus=useFocus()
   const [goals,setGoals]=useSaved('goals')
+  const [challenges,setChallenges]=useSaved('challenges')
+  const options=React.useMemo(()=>targetOptions(challenges),[challenges])
+  const focus=useFocus(options)
   useEffect(()=>{
     const change=()=>{
       navigate(route())
@@ -77,6 +89,7 @@ function Workspace(){
   const today=iso(now)
   const [projects,setProjects]=useSaved('projects')
   const [records,setTasks]=useSaved('tasks')
+  const automatic=React.useMemo(()=>automaticProgress(options,records,focus.log),[options,records,focus.log])
   const minute=now.getHours()*60+now.getMinutes()
   const tasks=React.useMemo(()=>taskList(records,today,minute),[records,today,minute])
   const [habits,setHabits]=useSaved('routines')
@@ -151,6 +164,9 @@ function Workspace(){
       commitTasks(deleteScheduled(records,item,series),item,series?'Series deleted':item.seriesId!=null?'Occurrence deleted':'Task deleted')
     }
     if(kind==='Goal') setGoals(goals.filter(keep))
+    if(kind==='Challenge')setChallenges(challenges.filter(keep))
+    if(kind==='Target')setChallenges(challenges.map(c=>c.id===item.challengeId?
+      {...c,targets:c.targets.filter(keep)}:c))
     if(kind==='Habit'){
       forgetHabit(item.id)
       setHabits(habits.filter(keep))
@@ -203,6 +219,21 @@ function Workspace(){
     delete data.savedTitle
     if(!title) return
     const record={id:crypto.randomUUID(),...item,...data,title}
+    if(kind==='Target'){
+      const target={id:record.id,title,goal:Number(data.goal),log:item.log||{},
+        tracking:data.tracking,linkedOnly:!!data.linkedOnly}
+      setChallenges(challenges.map(c=>c.id===item.challengeId?
+        {...c,targets:upsert(c.targets||[],target)}:c))
+    }
+    if(kind==='Challenge'){
+      const days=Number(data.days)
+      const checks=item.checks||[]
+      const logged=[...checks,...(item.targets||[]).flatMap(t=>Object.keys(t.log))]
+      if(logged.some(d=>d<data.start||Date.parse(d)-Date.parse(data.start)>=days*86400000)){
+        return alert('Keep all check-ins and target entries inside the challenge dates.')
+      }
+      setChallenges(upsert(challenges,{...record,days,checks}))
+    }
     if(kind==='Task'){
       if((data.meeting||data.fixed)&&(!data.date||!data.time)) return alert('Fixed tasks and meetings need a date and start time.')
       const selected=new Set(form.getAll('dependsOn'))
@@ -212,6 +243,9 @@ function Workspace(){
         meeting:!!data.meeting,fixed:!!data.fixed,split:!!data.split,duration:Number(data.duration)},data.stage)
       delete task.stage
       delete task.repeatDay
+      const links=form.getAll('targetLinks')
+      if(links.length)task.targetLinks=links
+      else delete task.targetLinks
       const days=form.getAll('repeatDay').map(Number)
       if(days.length)task.repeat=days
       else{
@@ -239,7 +273,7 @@ function Workspace(){
       }
     }
     if(kind==='Project'){
-      const entry={id:record.id,name:title,status:data.status,date:data.date,goal:data.goal.trim(),milestones:items}
+      const entry={id:record.id,name:title,status:data.status,date:data.date,goal:data.goal.trim(),term:data.term,milestones:items}
       setProjects(matches(projects,entry)?upsert(projects,entry):[...projects,entry])
       changeStatus(entry.status)
     }
@@ -250,7 +284,7 @@ function Workspace(){
       changeRoutine('All')
     }
     if(kind==='Profile') setProfile(title)
-    if(kind==='Goal') setGoals(upsert(goals,record))
+    if(kind==='Goal') setGoals(upsert(goals,updateGoal({...item,id:record.id,title,term:data.term},data.progress,today)))
     if(kind==='Note') setNotes(upsert(notes,record))
     closeEditor()
   }
@@ -280,7 +314,7 @@ function Workspace(){
       time:time||'',duration:duration||30,priority:priority||'P2',done:false,project:null}
     commitTasks([task,...records],task,'Task added')
   }
-  const standalone=['today','goals','focus','insights','calendar','journals'].includes(page)
+  const standalone=['today','goals','challenges','focus','insights','calendar','journals','settings'].includes(page)
   return <>
     <Sidebar pages={pages} page={page} profile={profile} edit={edit} session={focus.session}
       account={<AccountButton open={()=>edit('Account')}/>}/>
@@ -297,16 +331,22 @@ function Workspace(){
       {page!=='today'&&page!=='journals'&&page!=='calendar'&&<header><h1>{pages[page][0]}</h1>
         <div className="day-actions">
           {page==='goals'&&<Button className="mint" onClick={()=>edit('Goal')}><Plus/>Add goal</Button>}
+          {page==='challenges'&&<Button className="mint" onClick={()=>edit('Challenge')}><Plus/>New challenge</Button>}
+          {page==='insights'&&<ReportButton edit={edit}/>}
           {page==='workspace'&&<Button className="outline" onClick={start}><ArrowRight/>Start your day</Button>}
           {!standalone&&<Button className={page==='tasks'?'new quick-add':'secondary quick-add'} onClick={page==='tasks'?newTask:()=>edit('Task',{date:today,project})}><Plus/>Add task <kbd>Alt N</kbd></Button>}
           {!standalone&&<Button className="rescue-trigger" onClick={rescue}><Zap/>Rescue My Day</Button>}
           {undo && <Button onClick={undo}>Undo plan</Button>}
         </div>
       </header>}
-      {page==='today'&&<Today {...{now,tasks,daily,check,toggle,edit,focus,rescue,undo,capture,prioritize}} startJournal={start}/>}
-      {page==='focus'&&<Focus {...{focus,tasks,now}}/>}
+      {page==='today'&&<Today {...{now,tasks,daily,check,toggle,edit,focus,rescue,undo,capture,prioritize,focusMinutes}} startJournal={start}/>}
+      {page==='focus'&&<Focus {...{focus,tasks,now,focusMinutes}}/>}
+      {page==='settings'&&<Settings {...{profile,setProfile,defaults,setDefaults,edit}}/>}
+      {page==='challenges'&&<Challenges {...{challenges,today,edit,automatic}}
+        log={(row,id,date,n)=>setChallenges(upsert(challenges,logTarget(row,id,date,n,today)))}
+        toggle={(row,date)=>setChallenges(upsert(challenges,checkDay(row,date,today)))}/>}
       {page==='insights'&&<Insights {...{tasks,now,focus}}/>}
-      {page==='goals'&&<Goals {...{goals,projects,tasks,edit}} toggle={g=>setGoals(upsert(goals,{...g,done:!g.done}))}/>}
+      {page==='goals'&&<Goals {...{goals,projects,tasks,edit}} toggle={g=>setGoals(upsert(goals,toggleGoal(g,today)))}/>}
       {page==='calendar'&&<Schedule {...{records,projects,edit,toggle,now,rescue,undo}}
         reschedule={(t,changes)=>{
           const next={...t,...changes}
@@ -411,7 +451,11 @@ function Workspace(){
         edit={records.includes(notice.task)?()=>{edit('Task',notice.task);dismiss()}:null}/>}
     </AnimatePresence>
     <AnimatePresence mode="wait">
-    {editor?<Modal key={kind} aria-labelledby="editor-title" close={closeEditor} className={kind==='Task'?'task-dialog':kind==='Journal'?'journal-dialog':''}>
+    {kind==='Report'?<Modal key="Report" aria-labelledby="report-title" close={closeEditor} className="daily-report">
+      <React.Suspense fallback={<p role="status" id="report-title">Preparing daily report…</p>}>
+        <DailyReport {...{today,records,tasks,goals,projects,challenges,automatic}} challenge={item.challenge} log={focus.log} account={user?.id} close={closeEditor}/>
+      </React.Suspense>
+    </Modal>:editor?<Modal key={kind} aria-labelledby="editor-title" close={closeEditor} className={kind==='Task'?'task-dialog':kind==='Journal'?'journal-dialog':''}>
       <Button className="close" aria-label="Close" onClick={()=>closeEditor()}><X/></Button>
         <h3 id="editor-title">{confirming==='discard'?'Discard draft':confirming?'Delete '+kind.toLowerCase():kind==='Account'?(user?'Account and sync':'Sign in'):kind==='Journal'?'Journal':kind==='Profile'?'Profile and backups':kind==='Menu'?'All pages':kind==='Search'?'Search workspace':(item.id!=null?'Edit ':'New ')+kind}</h3>
         {confirming?<div className="confirm-delete">
@@ -421,12 +465,14 @@ function Workspace(){
           {kind==='Task'&&(item.seriesId!=null||!!item.repeat?.length)&&<p>Deleting the series removes all dates, including completed and edited occurrences.</p>}
           {kind==='Task'&&item.seriesId==null&&!item.repeat?.length&&<p>This removes the task from your calendar, list and board, including its subtasks and dependency links.</p>}
           {kind==='Habit'&&<p>This also removes its check-in history.</p>}
+          {kind==='Challenge'&&<p>This also removes all its check-ins and target history.</p>}
+          {kind==='Target'&&<p>This also removes its daily progress history.</p>}
           <div className="editor-actions"><Button onClick={()=>editor.direct?closeEditor():confirmDelete(false)}>Cancel</Button>
           {item.seriesId!=null&&<Button className="danger" onClick={()=>remove(true)}>Delete series</Button>}
           <Button className="danger" onClick={()=>remove()}>{confirming==='discard'?'Confirm discard':item.seriesId!=null?'This one only':item.repeat?.length?'Delete series':'Confirm delete'}</Button></div>
         </div>:null}
         {editor.direct?null:kind==='Account'?<AccountPanel close={closeEditor}/>:kind==='Search'||kind==='Menu'?<WorkspaceSearch {...{pages,edit,today}} close={closeEditor} menu={kind==='Menu'}
-          collections={{Task:tasks,Project:projects,Goal:goals,Habit:habits,Note:notes,Journal:[...drafts,...journals.filter(j=>!matches(drafts,j))]}}/>
+          collections={{Task:tasks,Project:projects,Goal:goals,Challenge:challenges,Habit:habits,Note:notes,Journal:[...drafts,...journals.filter(j=>!matches(drafts,j))]}}/>
         :kind==='Journal'?<JournalEditor {...{item,tasks,today}} hidden={!!confirming}
           original={matches(journals,item)} draft={matches(drafts,item)}
           saveDraft={next=>setDrafts(upsert(drafts,next))}
@@ -437,14 +483,26 @@ function Workspace(){
             changePeriod(next.period)
             closeEditor()
           }}/>:kind==='Task'?<form hidden={confirming} onSubmit={save}>
-          <QuickTask key={item.id??'new'} item={item} series={records.find(t=>t.id===item.seriesId&&t.repeat)}
+          <QuickTask key={item.id??'new'} item={item} targetOptions={options} series={records.find(t=>t.id===item.seriesId&&t.repeat)}
             editSeries={()=>edit('Task',records.find(t=>t.id===item.seriesId))} projects={projects} tasks={tasks} items={items} setItems={setItems} now={now} remove={()=>confirmDelete(true)}/>
         </form>:<form hidden={confirming} key={kind} onSubmit={save}>
-          <label>{kind==='Profile'?'Display name':'Title'}<input required autoFocus name="title" pattern=".*\S.*" defaultValue={item.title??item.name}/></label>
+          <label>{kind==='Profile'?'Display name':kind==='Target'?'What are you counting?':'Title'}<input required autoFocus name="title" pattern=".*\S.*" defaultValue={item.title??item.name} placeholder={kind==='Target'?'DSA problems, study hours or projects':undefined}/></label>
+          {kind==='Target'&&<label>Target total<input type="number" min="0.01" step="0.01" max="9999999" required name="goal" defaultValue={item.goal} placeholder="300"/></label>}
+          {kind==='Target'&&<TrackingFields item={item}/>}
           {kind==='Project'&&<label>Date<input type="date" name="date" defaultValue={item.date}/></label>}
+          {kind==='Challenge'&&<>
+            <label>Days<input type="number" min="1" max="365" required name="days" defaultValue={item.days??30}/></label>
+            <label>Start date<input type="date" min="1900-01-01" max="9998-12-31" required name="start" defaultValue={item.start||today}/></label>
+          </>}
           {kind==='Note'&&<Options name="area" values={['',...groups.map(g=>g[0])]} value={item.area}/>}
           {kind==='Habit'&&<Options name="routine" values={routines} value={item.routine}/>}
           {kind==='Project'&&<label>Goal<input name="goal" defaultValue={item.goal} placeholder="Optional project goal"/></label>}
+          {(kind==='Goal'||kind==='Project')&&<label>Goal horizon
+            <select name="term" defaultValue={item.term||(kind==='Project'?'long':'short')}>
+              <option value="short">Short-term</option><option value="long">Long-term</option>
+            </select>
+          </label>}
+          {kind==='Goal'&&<label>Progress (%)<input type="number" name="progress" defaultValue={progressOf(item)} min="0" max="100" step="1"/></label>}
           {kind==='Project'&&<Options name="status" values={['active','upcoming','later']} value={item.status}/>}
           {kind==='Project'&&<Checklist label="Milestone" items={items} onChange={setItems}/>}
           {kind==='Note'&&<label>Notes<textarea rows="6" name="body" defaultValue={item.body}/></label>}
@@ -453,7 +511,8 @@ function Workspace(){
             {item.id!=null&&<Button type="button" className="danger" onClick={()=>confirmDelete(true)}><Trash2/>Delete</Button>}
           </div>
         </form>}
-        {kind==='Profile'&&<Backups/>}
+        {kind==='Profile'&&<><a href="#settings" onClick={closeEditor}>Settings and account <ArrowUpRight/></a><Backups/><a href="#welcome" onClick={closeEditor}>Welcome and help <ArrowUpRight/></a>
+          <a href="#privacy" onClick={closeEditor}>How your data is stored <ArrowUpRight/></a></>}
     </Modal>:null}
     </AnimatePresence>
     </>}
@@ -466,9 +525,36 @@ function habitHistory(date,habits){
 function Options({name,values,value}){
   return <label>{name}<select name={name} defaultValue={value}>{values.map(v=><option key={v}>{v}</option>)}</select></label>
 }
+function Entry(){
+  const {user,prompt}=useAccount()
+  function route(){
+    if(['#privacy','#terms','#contact','#welcome'].includes(location.hash))return location.hash
+    if(location.hash||user||prompt||localStorage.getItem('kramos.started')||
+      new URLSearchParams(location.search).has('edit'))return ''
+    return hasWork(snapshot(localStorage))?'':'#welcome'
+  }
+  const [screen,setScreen]=useState(route)
+  useEffect(()=>{
+    const go=()=>{
+      const next=route()
+      setScreen(next)
+      if(next)window.scrollTo(0,0)
+    }
+    window.addEventListener('hashchange',go)
+    return ()=>window.removeEventListener('hashchange',go)
+  },[user,prompt])
+  useEffect(()=>{
+    if(screen==='#welcome'&&!location.hash)history.replaceState(history.state,'','#welcome')
+    if(!screen){
+      try{localStorage.setItem('kramos.started','1')}catch{}
+    }
+    window.scrollTo(0,0)
+  },[screen])
+  return screen?<Welcome screen={screen}/>:<Workspace/>
+}
 export function mount(recover){
   createRoot(document.getElementById('root'),{onUncaughtError:error=>{
     console.error(error)
     setTimeout(recover,0)
-  }}).render(<AccountProvider><Workspace/></AccountProvider>)
+  }}).render(<AccountProvider><Entry/></AccountProvider>)
 }

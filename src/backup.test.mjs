@@ -35,6 +35,8 @@ test('round trip preserves series, draft and history, excluding unrelated data a
 test('reject corrupt and unexpected data before any writes',()=>{
   const s=fixture()
   for(const changes of [{extras:1},{routines:[{}]},{notes:null},{profile:''},{tasks:[{id:1,title:'Review',date:'2025-02-29'}]},
+    {goals:[{id:'a',title:'Study',progressLog:{'2027-01-01':120}}]},
+    {goals:[{id:'b',title:'Study',progressLog:{'2027-02-30':80}}]},
     {tasks:[{id:'1',title:'Review',repeat:[-1],date:'2025-02-28'}]}]){
     const file=backup(s)
     Object.assign(file.data,changes)
