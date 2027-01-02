@@ -23,6 +23,19 @@
 .erase-form p{margin:0;line-height:1.6;color:var(--secondary);overflow-wrap:anywhere}
 .erase-form label{text-transform:none;display:grid;gap:8px}
 .erase-form a{color:var(--accent-strong)}
+.erase-dialog{max-height:94dvh;overflow:auto;padding:20px}
+.erase-dialog h3{margin:0;font-size:19px}
+.erase-dialog .erase-form,.erase-dialog #erase-confirm{display:grid;gap:12px}
+.erase-dialog .erase-form label{margin:0;font-size:14px;color:var(--text)}
+.erase-dialog input{margin:0;font-size:16px}
+.erase-dialog [role=alert]{color:#ffb1b1}
+.erase-dialog .erase-actions{position:sticky;bottom:-20px;background:var(--surface);padding:12px 0 4px}
+.erase-actions>div{display:flex;justify-content:space-between;gap:8px;margin-top:8px}
+.erase-actions button{min-height:42px;justify-content:center;padding:8px;color:var(--secondary);font-size:14px}
+.erase-actions button:hover{color:var(--text)}
+.erase-dialog .erase-actions .erase{background:#b72e40;border-radius:9px;font-weight:600;width:100%;color:white}
+.erase-dialog .erase-actions .erase:hover{background:#c63849}
+.erase-actions button:disabled{opacity:.65;cursor:wait}
 @media(max-width:540px){
   .settings-group{padding:0 15px}
   .settings-row{gap:10px;padding:15px 0}

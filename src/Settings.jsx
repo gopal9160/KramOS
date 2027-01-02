@@ -1,4 +1,4 @@
-import React,{useState} from 'react'
+import React,{useRef,useState} from 'react'
 import {ArrowUpRight,Cloud,Monitor,RefreshCw} from 'lucide-react'
 import {useAccount} from './accountState'
 import {pages} from './Today.jsx'
@@ -72,39 +72,59 @@ function RemoveAccount(){
   const {user,sync,status}=useAccount()
   const [open,show]=useState(false)
   const [revision,remember]=useState(null)
-  const [busy,wait]=useState(false)
+  const [busy,wait]=useState('')
+  const [notice,inform]=useState('')
+  const code=useRef(null)
+  const confirmation=useRef(null)
   const [error,warn]=useState('')
   const sent=revision!==null
-  const blocked=sync.dirty||sync.conflict||status!=='Synced'
+  function canProceed(){
+    if(busy)return false
+    const message=sync.conflict?'Cancel and review conflicting edits in Manage account.':
+      sync.dirty?'Changes are still syncing. Wait for Synced and try again.':
+      status==='Sign in again'?'Sign in again before continuing.':''
+    warn(message)
+    return !message
+  }
   function cancel(){
     if(busy)return
     show(false)
     remember(null)
+    inform('')
     warn('')
   }
   async function sendCode(){
-    if(blocked||busy)return
-    wait(true)
-    warn('')
+    if(!canProceed())return
+    wait('sending')
+    inform('')
     try{
       const current=sync.base.revision
       await call('delete-code',{account:user.id})
+      if(sent&&code.current){
+        code.current.value=''
+        code.current.focus()
+      }
       remember(current)
+      inform(sent?'New code sent. Use only the most recent email.':'Code sent. Check your inbox.')
     }catch(e){
       warn(({429:'Too many attempts. Wait before requesting another code.',501:'Automatic deletion isn’t configured. Contact support to request deletion.'})[e.status]||'Couldn’t send a code. Check your connection and try again.')
-    }finally{wait(false)}
+    }finally{wait('')}
   }
   async function submit(e){
     e.preventDefault()
-    if(blocked||busy)return
-    if(!sent)return sendCode()
-    const fields=new FormData(e.currentTarget)
-    const otp=String(fields.get('otp')||'').replace(/[\s-]/g,'')
-    const confirm=String(fields.get('confirm')||'').trim().toUpperCase()
-    if(!/^\d{4,10}$/.test(otp))return warn('Enter the numeric code from the latest email.')
-    if(confirm!=='DELETE')return warn('Type DELETE in the confirmation field to continue.')
-    wait(true)
-    warn('')
+    if(!sent||!canProceed())return
+    const otp=code.current.value.replace(/[\s-]/g,'')
+    const confirm=confirmation.current.value.trim().toUpperCase()
+    if(!/^\d{4,10}$/.test(otp)){
+      code.current.focus()
+      return warn('Enter the numeric code from the latest email.')
+    }
+    if(confirm!=='DELETE'){
+      confirmation.current.focus()
+      return warn('Type DELETE in the confirmation field to continue.')
+    }
+    wait('deleting')
+    inform('')
     try{
       const result=await call('delete-account',{account:user.id,revision,otp,confirm})
       if(!result.deleted)throw Error()
@@ -119,33 +139,34 @@ function RemoveAccount(){
     }catch(e){
       if(e.status===409)remember(null)
       warn(({400:'Invalid or expired code. Request a new code and try again.',401:'Session expired. Sign in again to continue.',409:'Your work changed. Cancel and sync before trying again.',429:'Too many attempts. Please wait before trying again.',501:'Automatic deletion isn’t configured. Contact support to request deletion.'})[e.status]||'Couldn’t confirm deletion. Check your account or contact support before retrying.')
-    }finally{wait(false)}
+    }finally{wait('')}
   }
   return <div className="settings-group">
     <div className="settings-row">
       <div><strong>Delete account</strong><p>This permanently removes your cloud workspace and KramOS login.</p></div>
       {!open&&<Button className="outline erase" onClick={()=>show(true)}>Delete account</Button>}
     </div>
-    {open&&<Modal close={cancel} aria-labelledby="erase-title"><form className="erase-form" noValidate onSubmit={submit}>
+    {open&&<Modal className="erase-dialog" close={cancel} aria-labelledby="erase-title"><div className="erase-form">
       <h3 id="erase-title">{sent?'Confirm permanent deletion':'Delete your KramOS account?'}</h3>
       <p><strong>{user.email}</strong></p>
       {!sent&&<>
         <p>All synced work, including journals, will be lost. Calendar will disconnect. Your Google account, events, guest data, local photos, support messages and exported files remain.</p>
         <Button type="button" className="outline" onClick={()=>download(backup(sync.store))}>Download backup first</Button>
       </>}
-      {sent&&<>
-        <p>Enter the latest code from your email. Your account and synced work are still active until you press Permanently delete account.</p>
-        <label>Email code<input name="otp" autoFocus required inputMode="numeric" autoComplete="one-time-code"/></label>
-        <Button className="outline" type="button" disabled={!!blocked||busy} onClick={e=>{e.currentTarget.form.reset();sendCode()}}>Send a new code</Button>
-        <label>Type DELETE to confirm<input name="confirm" required autoComplete="off"/></label>
-      </>}
-      {blocked&&<p>Finish syncing before deleting your account.</p>}
-      {error&&<p role="alert">{error} <a href="#contact">Contact support</a></p>}
-      <div className="settings-row">
-        <Button className="outline" type="button" disabled={busy} onClick={cancel}>Cancel</Button>
-        <Button type="submit" className="outline erase" disabled={!!blocked||busy}>{busy?'Please wait…':sent?'Permanently delete account':'Send verification code'}</Button>
+      {sent&&<form id="erase-confirm" noValidate onSubmit={submit}>
+        <label>Email code<input ref={code} name="otp" autoFocus required inputMode="numeric" autoComplete="one-time-code"/></label>
+        <label>Type DELETE to confirm<input ref={confirmation} name="confirm" required autoComplete="off"/></label>
+      </form>}
+      {error?<p role="alert">{error} <a href="#contact">Contact support</a></p>:notice&&<p role="status">{notice}</p>}
+      <div className="erase-actions">
+        {sent?<button className="erase" type="submit" form="erase-confirm" disabled={!!busy}>{busy==='deleting'?'Deleting account…':'Permanently delete account'}</button>:
+          <button className="erase" type="button" disabled={!!busy} onClick={sendCode}>{busy?'Sending…':'Send verification code'}</button>}
+        <div>
+          <button type="button" disabled={!!busy} onClick={cancel}>Cancel</button>
+          {sent&&<button type="button" disabled={!!busy} onClick={sendCode}>{busy==='sending'?'Sending…':'Send a new code'}</button>}
+        </div>
       </div>
-    </form></Modal>}
+    </div></Modal>}
   </div>
 }
 
