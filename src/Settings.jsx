@@ -5,7 +5,7 @@ import {pages} from './Today.jsx'
 import {Backups,download} from './Tools'
 import {backup} from './backup.mjs'
 import {call} from './Account'
-import {Button} from './ui'
+import {Button,Modal} from './ui'
 import './settings.css'
 
 const key=user=>'kramos.preferences.v1.'+(user?.id||'guest')
@@ -76,29 +76,49 @@ function RemoveAccount(){
   const [error,warn]=useState('')
   const sent=revision!==null
   const blocked=sync.dirty||sync.conflict||status!=='Synced'
-  async function submit(e){
-    e.preventDefault()
+  function cancel(){
+    if(busy)return
+    show(false)
+    remember(null)
+    warn('')
+  }
+  async function sendCode(){
     if(blocked||busy)return
     wait(true)
     warn('')
     try{
-      if(!sent){
-        const current=sync.base.revision
-        await call('delete-code',{account:user.id})
-        remember(current)
-      }else{
-        const result=await call('delete-account',{account:user.id,revision,...Object.fromEntries(new FormData(e.currentTarget))})
-        if(!result.deleted)throw Error()
-        sync.stop()
+      const current=sync.base.revision
+      await call('delete-code',{account:user.id})
+      remember(current)
+    }catch(e){
+      warn(({429:'Too many attempts. Wait before requesting another code.',501:'Automatic deletion isn’t configured. Contact support to request deletion.'})[e.status]||'Couldn’t send a code. Check your connection and try again.')
+    }finally{wait(false)}
+  }
+  async function submit(e){
+    e.preventDefault()
+    if(blocked||busy)return
+    if(!sent)return sendCode()
+    const fields=new FormData(e.currentTarget)
+    const otp=String(fields.get('otp')||'').replace(/[\s-]/g,'')
+    const confirm=String(fields.get('confirm')||'').trim().toUpperCase()
+    if(!/^\d{4,10}$/.test(otp))return warn('Enter the numeric code from the latest email.')
+    if(confirm!=='DELETE')return warn('Type DELETE in the confirmation field to continue.')
+    wait(true)
+    warn('')
+    try{
+      const result=await call('delete-account',{account:user.id,revision,otp,confirm})
+      if(!result.deleted)throw Error()
+      sync.stop()
+      try{
         localStorage.removeItem('kramos.account')
         localStorage.removeItem(key(user))
-        window.alert('Your KramOS account was deleted.'+(result.revokeFailed?' Remove KramOS access in Google Account settings.':''))
-        location.replace(location.pathname+'#welcome')
-        location.reload()
-      }
+        sessionStorage.setItem('kramos.deletion',result.revokeFailed?'revoke':'deleted')
+      }catch{}
+      history.replaceState(null,'',location.pathname+'#welcome')
+      location.reload()
     }catch(e){
       if(e.status===409)remember(null)
-      warn(({400:'Invalid or expired code. Cancel to request another.',409:'Your work changed. Review it and download a new backup.',429:'Too many attempts. Please wait before trying again.',501:'Automatic deletion isn’t configured. Contact support to request deletion.'})[e.status]||'Couldn’t confirm deletion. Check your account or contact support before retrying.')
+      warn(({400:'Invalid or expired code. Request a new code and try again.',401:'Session expired. Sign in again to continue.',409:'Your work changed. Cancel and sync before trying again.',429:'Too many attempts. Please wait before trying again.',501:'Automatic deletion isn’t configured. Contact support to request deletion.'})[e.status]||'Couldn’t confirm deletion. Check your account or contact support before retrying.')
     }finally{wait(false)}
   }
   return <div className="settings-group">
@@ -106,21 +126,26 @@ function RemoveAccount(){
       <div><strong>Delete account</strong><p>This permanently removes your cloud workspace and KramOS login.</p></div>
       {!open&&<Button className="outline erase" onClick={()=>show(true)}>Delete account</Button>}
     </div>
-    {open&&<form className="erase-form" onSubmit={submit}>
-      <p>All synced work, including journals, will be lost. Calendar will disconnect. Your Google account, events, guest data, local photos, support messages and exported files remain.</p>
-      <Button type="button" className="outline" onClick={()=>download(backup(sync.store))}>Download backup first</Button>
-      <p>{sent?'Enter the sign-in code sent to ':'Confirm your identity with a sign-in code sent to '}{user.email}.</p>
+    {open&&<Modal close={cancel} aria-labelledby="erase-title"><form className="erase-form" noValidate onSubmit={submit}>
+      <h3 id="erase-title">{sent?'Confirm permanent deletion':'Delete your KramOS account?'}</h3>
+      <p><strong>{user.email}</strong></p>
+      {!sent&&<>
+        <p>All synced work, including journals, will be lost. Calendar will disconnect. Your Google account, events, guest data, local photos, support messages and exported files remain.</p>
+        <Button type="button" className="outline" onClick={()=>download(backup(sync.store))}>Download backup first</Button>
+      </>}
       {sent&&<>
-        <label>Email code<input name="otp" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{4,10}" maxLength={10}/></label>
-        <label>Type DELETE to confirm<input name="confirm" required pattern="DELETE" autoComplete="off"/></label>
+        <p>Enter the latest code from your email. Your account and synced work are still active until you press Permanently delete account.</p>
+        <label>Email code<input name="otp" autoFocus required inputMode="numeric" autoComplete="one-time-code"/></label>
+        <Button className="outline" type="button" disabled={!!blocked||busy} onClick={e=>{e.currentTarget.form.reset();sendCode()}}>Send a new code</Button>
+        <label>Type DELETE to confirm<input name="confirm" required autoComplete="off"/></label>
       </>}
       {blocked&&<p>Finish syncing before deleting your account.</p>}
       {error&&<p role="alert">{error} <a href="#contact">Contact support</a></p>}
       <div className="settings-row">
-        <Button className="outline" type="button" disabled={busy} onClick={()=>{show(false);remember(null);warn('')}}>Cancel</Button>
-        <Button className="outline erase" disabled={!!blocked||busy}>{busy?'Please wait…':sent?'Permanently delete account':'Send verification code'}</Button>
+        <Button className="outline" type="button" disabled={busy} onClick={cancel}>Cancel</Button>
+        <Button type="submit" className="outline erase" disabled={!!blocked||busy}>{busy?'Please wait…':sent?'Permanently delete account':'Send verification code'}</Button>
       </div>
-    </form>}
+    </form></Modal>}
   </div>
 }
 

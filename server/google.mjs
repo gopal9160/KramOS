@@ -126,6 +126,10 @@ export function googleAccounts(query){
         AND coalesce((SELECT owner_id FROM kramos.google_accounts WHERE email=$3),u.id::text)=$1
         AND coalesce((SELECT revision FROM current_work),0)=$4
         RETURNING $1::text AS owner
+      ), codes AS (
+        DELETE FROM neon_auth.verification WHERE identifier IN
+          ('sign-in-otp-'||$3,'email-verification-otp-'||$3,'forget-password-otp-'||$3)
+          AND EXISTS (SELECT 1 FROM removed)
       ), ${cleanup} sessions AS (
         DELETE FROM kramos.google_sessions WHERE subject IN
           (SELECT subject FROM kramos.google_accounts WHERE owner_id IN (SELECT owner FROM removed))

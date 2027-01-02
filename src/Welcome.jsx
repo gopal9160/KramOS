@@ -107,6 +107,8 @@ function Contact(){
 
 export default function Welcome({screen}){
   const {user}=useAccount()
+  const [receipt]=useState(()=>{try{return sessionStorage.getItem('kramos.deletion')}catch{return null}})
+  useEffect(()=>{try{sessionStorage.removeItem('kramos.deletion')}catch{}},[])
   const [auth,show]=useState('')
   const close=()=>show('')
   useEffect(()=>{
@@ -121,6 +123,11 @@ export default function Welcome({screen}){
         <button className="outline" onClick={()=>show('Sign up')}>Sign up</button>
       </>}
     </header>
+    {receipt&&!user&&screen==='#welcome'&&<div className="welcome-data" role="status">
+      <h2>Your KramOS account was deleted.</h2>
+      <p>Your cloud workspace was removed. Guest data and downloads remain on this device.</p>
+      {receipt==='revoke'&&<a href="https://myaccount.google.com/connections">Remove remaining Google access</a>}
+    </div>}
     {screen==='#privacy'?<DataGuide/>:screen==='#terms'?<Terms/>:screen==='#contact'?<Contact/>:<>
       <section className="welcome-intro">
         <div className="welcome-copy">

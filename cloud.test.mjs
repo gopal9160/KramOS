@@ -14,6 +14,8 @@ await db.waitReady
 await db.exec(`CREATE SCHEMA neon_auth;
   CREATE TABLE neon_auth."user" (id text PRIMARY KEY,email text,"emailVerified" boolean);
   CREATE TABLE neon_auth.session (owner text REFERENCES neon_auth."user"(id) ON DELETE CASCADE);
+  CREATE TABLE neon_auth.verification (identifier text);
+  INSERT INTO neon_auth.verification VALUES ('sign-in-otp-second@example.invalid'),('sign-in-otp-owner@example.invalid');
   CREATE TABLE neon_auth.account (owner text REFERENCES neon_auth."user"(id) ON DELETE CASCADE);
   INSERT INTO neon_auth."user" VALUES ('owner@example.invalid','owner@example.invalid',true)`)
 const server=await preview({preview:{host:'127.0.0.1',port:4196}})
@@ -315,14 +317,22 @@ try{
   await db.exec("CREATE TABLE kramos.calendar_links(owner_id text PRIMARY KEY); INSERT INTO kramos.calendar_links VALUES ('second@example.invalid'),('owner@example.invalid')")
   await b.click('.settings-group .erase')
   await b.click('.erase-form .erase')
+  await b.fill('.erase-form [name=otp]','123456')
+  await b.fill('.erase-form [name=confirm]','DEL')
+  await b.click('.erase-form .erase')
+  await b.waitForSelector('.erase-form [role=alert]:has-text("Type DELETE")')
   await b.fill('.erase-form [name=otp]','000000')
   await b.fill('.erase-form [name=confirm]','DELETE')
   await b.click('.erase-form .erase')
   await b.waitForSelector('.erase-form [role=alert]:has-text("Invalid")')
   assert.ok((await workspace('second@example.invalid',-1)).revision)
-  await b.fill('.erase-form [name=otp]','123456')
+  await b.click('.erase-form button:has-text("Send a new code")')
+  await b.fill('.erase-form [name=otp]','123 456')
+  await b.fill('.erase-form [name=confirm]',' delete ')
   await b.click('.erase-form .erase')
   await b.waitForSelector('.welcome-copy')
+  await b.waitForSelector('[role=status]:has-text("account was deleted")')
+  assert.deepEqual((await db.query('SELECT identifier FROM neon_auth.verification')).rows,[{identifier:'sign-in-otp-owner@example.invalid'}])
   assert.equal((await workspace('second@example.invalid',-1)).revision,0)
   assert.deepEqual((await db.query('SELECT id FROM neon_auth."user"')).rows,[{id:'owner@example.invalid'}])
   assert.equal((await db.query('SELECT * FROM neon_auth.session UNION ALL SELECT * FROM neon_auth.account')).rows.length,0)
